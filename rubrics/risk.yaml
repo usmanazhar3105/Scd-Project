@@ -1,0 +1,37 @@
+id: risk
+name: "Risk, Compliance, and Platform Dependency Assessment"
+version: "1.0.0"
+description: "Rubric assessing legal exposure, privacy/GDPR concerns, platform dependency, and API deprecation risk."
+category: "risk_validation"
+
+anchors:
+  0:
+    score: 0
+    label: "Fatal Blocker / Direct Legal or Platform Ban"
+    description: "Violates severe criminal laws, privacy acts (HIPAA/GDPR), or relies on private undocumented API protocols guaranteed to be shut down."
+    example: "A bot that intercepts encrypted WhatsApp messages or scrapes private banking login sessions."
+  1:
+    score: 1
+    label: "High Liability / Fragile Scraper"
+    description: "Relies completely on aggressive public site scraping vulnerable to IP bans, CAPTCHAs, and cease-and-desist letters."
+    example: "An automated LinkedIn profile scraper that gets user accounts banned within 24 hours."
+  2:
+    score: 2
+    label: "Heavy Third-Party Dependency"
+    description: "Strict third-party platform terms of service or punitive rate limits that cap user growth."
+    example: "A Twitter scheduling bot operating under exorbitant enterprise API pricing tiers."
+  3:
+    score: 3
+    label: "Manageable Compliance / Standard API"
+    description: "Uses documented official developer APIs with standard OAuth, data encryption, and GDPR deletion requests."
+    example: "A Slack incident reporting bot with standard bot permissions and token refresh handling."
+  4:
+    score: 4
+    label: "Low Risk / Standard Enterprise Security"
+    description: "Standard developer tooling operating on non-sensitive developer metadata with standard security practices."
+    example: "A GitHub Action that lints Terraform configurations for security anti-patterns."
+  5:
+    score: 5
+    label: "Zero External Risk / Fully Self-Contained"
+    description: "Runs entirely client-side or on self-hosted open-source infrastructure with no external API or legal liabilities."
+    example: "A standalone local desktop SQLite query visualizer and schema migration builder."

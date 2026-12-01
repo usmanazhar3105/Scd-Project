@@ -1,0 +1,37 @@
+id: differentiation
+name: "Product Differentiation and Moat Potential"
+version: "1.0.0"
+description: "Rubric assessing unique value proposition, defensibility against incumbents, and architectural novelty."
+category: "market_validation"
+
+anchors:
+  0:
+    score: 0
+    label: "Exact Clone / Zero Differentiation"
+    description: "Identical copy of an existing mainstream tool with identical features, pricing, and UX."
+    example: "A carbon-copy Todoist clone with zero new capabilities or specialized focus."
+  1:
+    score: 1
+    label: "Superficial Wrapper / Reskinned API"
+    description: "Thin cosmetic UI over a commodity API that any junior developer could replicate in a weekend."
+    example: "A simple form that sends prompt text to OpenAI ChatGPT without persistence or fine-tuning."
+  2:
+    score: 2
+    label: "Minor Feature Tweaks / Easily Copied"
+    description: "Contains 1 or 2 nice features, but existing incumbents can easily build them in the next sprint."
+    example: "An issue tracker whose only differentiation is having a dark mode toggle and custom emoji reactions."
+  3:
+    score: 3
+    label: "Specialized Workflow / Niche Customization"
+    description: "Tailored deeply to a specific vertical or workflow where generic tools fail to provide a good experience."
+    example: "A project management tool built exclusively for biotech lab researchers with assay tracking."
+  4:
+    score: 4
+    label: "Strong Value Proposition / Noticeable Moat"
+    description: "Distinct architectural advantage, proprietary workflow integration, or superior speed (10x faster)."
+    example: "An automated PostgreSQL index optimizer that connects directly to query logs and auto-creates migrations in CI."
+  5:
+    score: 5
+    label: "Defensible Architectural or Data Network Moat"
+    description: "Compounding data advantage, network effects, or deep technical moat virtually impossible for incumbents to clone."
+    example: "A deterministic execution engine for autonomous multi-agent systems with provable replay guarantees."

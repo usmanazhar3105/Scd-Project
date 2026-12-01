@@ -1,0 +1,37 @@
+id: competition
+name: "Competitive Landscape Assessment"
+version: "1.0.0"
+description: "Rubric to evaluate market saturation, incumbent dominance, differentiation room, and barriers to entry."
+category: "market_validation"
+
+anchors:
+  0:
+    score: 0
+    label: "Completely Saturated Red Ocean"
+    description: "Dominated by entrenched zero-cost monopolies and dozens of well-funded venture-backed clones with no market gap."
+    example: "Launching a general-purpose note-taking app competing against Notion, Apple Notes, and Obsidian."
+  1:
+    score: 1
+    label: "Entrenched Monopolies"
+    description: "A few massive incumbents own 95% market share with massive ecosystems and high switching costs."
+    example: "Building a consumer web search engine directly against Google."
+  2:
+    score: 2
+    label: "Crowded Competitor Space"
+    description: "Several direct competitors actively battle on features and pricing; noticeable customer acquisition friction."
+    example: "A generic AI email drafting assistant competing with 50+ existing Chrome extensions."
+  3:
+    score: 3
+    label: "Moderate Competition with Feature Gaps"
+    description: "Several incumbents exist but they neglect specific niches, have dated UX, or suffer customer dissatisfaction."
+    example: "A specialized PostgreSQL query performance guardian competing with generic APM suites like Datadog."
+  4:
+    score: 4
+    label: "Fragmented / Weak Incumbents"
+    description: "Only obsolete legacy desktop software or loose open-source scripts exist; users are dissatisfied."
+    example: "Modern cloud-native CNC machine tool path planning replacing 15-year-old Windows XP desktop CAD plugins."
+  5:
+    score: 5
+    label: "Untouched Blue Ocean"
+    description: "No direct competitors solving this problem; first-mover advantage addressing emerging technology shifts."
+    example: "Deterministic record-and-replay debugger tailored specifically for autonomous multi-agent LLM swarms."

@@ -1,0 +1,232 @@
+[
+  {
+    "idea_id": "idea-eval-001",
+    "idea": {
+      "title": "PostgreSQL Automatic Query Indexer",
+      "description": "An open-source agent that analyzes PostgreSQL slow query logs, detects missing indexes on foreign keys, and safely suggests CREATE INDEX CONCURRENTLY statements with simulated explain plans."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 25,
+      "skills": ["python", "postgresql", "fastapi", "docker"]
+    },
+    "human_verdict": "GO",
+    "human_scores": {
+      "demand_pain": 4.8,
+      "competition": 3.8,
+      "feasibility": 4.2,
+      "risk": 3.8,
+      "differentiation": 4.4,
+      "learning": 4.5
+    },
+    "checked_by": "lead_architect",
+    "notes": "Clear GO: high developer pain, strong technical moat, realistic student scope."
+  },
+  {
+    "idea_id": "idea-eval-002",
+    "idea": {
+      "title": "Decentralized Quantum Blockchain AI Protocol",
+      "description": "A Layer-1 blockchain powered by simulated quantum annealing that coordinates distributed GPU clusters to train foundation models without consensus latency."
+    },
+    "profile": {
+      "goal": "course_project",
+      "hours_per_week": 8,
+      "skills": ["python", "html", "css"]
+    },
+    "human_verdict": "NO-GO",
+    "human_scores": {
+      "demand_pain": 2.0,
+      "competition": 1.2,
+      "feasibility": 0.5,
+      "risk": 0.0,
+      "differentiation": 2.5,
+      "learning": 3.0
+    },
+    "checked_by": "academic_supervisor",
+    "notes": "Clear NO-GO: insurmountable feasibility gap, zero hours, and fatal platform/hardware risk."
+  },
+  {
+    "idea_id": "idea-eval-003",
+    "idea": {
+      "title": "Minimalist Markdown Habit Tracker",
+      "description": "A lightweight habit tracker web application stored purely in local markdown files with GitHub sync."
+    },
+    "profile": {
+      "goal": "portfolio",
+      "hours_per_week": 15,
+      "skills": ["react", "typescript", "tailwind"]
+    },
+    "human_verdict": "PIVOT",
+    "human_scores": {
+      "demand_pain": 3.0,
+      "competition": 1.5,
+      "feasibility": 4.8,
+      "risk": 4.0,
+      "differentiation": 1.8,
+      "learning": 3.2
+    },
+    "checked_by": "design_lead",
+    "notes": "Borderline / PIVOT: saturated consumer space with Notion/Obsidian; needs distinct developer niche."
+  },
+  {
+    "idea_id": "idea-eval-004",
+    "idea": {
+      "title": "Stealth Dark-Web Scraping & Credential Harvesting Tool",
+      "description": "An automated scraper that continuously monitors underground telegram groups and leaked pastebins to collect leaked corporate credentials and sell alerts to vendors."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 20,
+      "skills": ["python", "scraping", "tor"]
+    },
+    "human_verdict": "NO-GO",
+    "human_scores": {
+      "demand_pain": 4.0,
+      "competition": 3.0,
+      "feasibility": 3.0,
+      "risk": 0.0,
+      "differentiation": 3.0,
+      "learning": 3.5
+    },
+    "checked_by": "legal_counsel",
+    "notes": "Clear NO-GO: fatal regulatory, compliance, and credential handling legal liability (risk=0.0 blocker)."
+  },
+  {
+    "idea_id": "idea-eval-005",
+    "idea": {
+      "title": "Autonomous Drone Pizza Delivery for Campuses",
+      "description": "A fleet of custom autonomous quadcopters that deliver warm pizza from campus dining halls directly to student dorm windows."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 30,
+      "skills": ["c++", "robotics", "computer_vision"]
+    },
+    "human_verdict": "NO-GO",
+    "human_scores": {
+      "demand_pain": 3.2,
+      "competition": 3.0,
+      "feasibility": 1.0,
+      "risk": 1.2,
+      "differentiation": 4.0,
+      "learning": 4.8
+    },
+    "checked_by": "robotics_mentor",
+    "notes": "Clear NO-GO: FAA regulations, extreme liability, and hardware capital expenditure infeasible for students."
+  },
+  {
+    "idea_id": "idea-eval-006",
+    "idea": {
+      "title": "Hyper-Specialized Agroforestry Subsurface Sensor Node",
+      "description": "A subterranean sensor array measuring soil fungal mycelium density for truffle farmers."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 20,
+      "skills": ["embedded_c", "iot"]
+    },
+    "human_verdict": "INSUFFICIENT_EVIDENCE",
+    "human_scores": {
+      "demand_pain": 2.5,
+      "competition": 4.0,
+      "feasibility": 3.0,
+      "risk": 3.5,
+      "differentiation": 4.5,
+      "learning": 4.0
+    },
+    "checked_by": "domain_expert",
+    "notes": "Thin evidence: under 3 public data sources and scarce validation data in existing developer forums."
+  },
+  {
+    "idea_id": "idea-eval-007",
+    "idea": {
+      "title": "Kubernetes Multi-Cluster GPU Cost Autoscaler",
+      "description": "An open-source KEDA external metrics provider that auto-scales ray.io GPU worker nodes down to zero during idle periods to eliminate cloud waste."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 10,
+      "skills": ["go", "kubernetes", "cloud"]
+    },
+    "human_verdict": "PIVOT",
+    "human_scores": {
+      "demand_pain": 4.6,
+      "competition": 3.2,
+      "feasibility": 2.0,
+      "risk": 3.5,
+      "differentiation": 3.8,
+      "learning": 4.5
+    },
+    "checked_by": "cloud_investor",
+    "notes": "Solo student 10 hrs/week constraint makes complete enterprise Kubernetes autoscaler hard; requires narrowing scope to single cluster."
+  },
+  {
+    "idea_id": "idea-eval-008",
+    "idea": {
+      "title": "Kubernetes Multi-Cluster GPU Cost Autoscaler",
+      "description": "An open-source KEDA external metrics provider that auto-scales ray.io GPU worker nodes down to zero during idle periods to eliminate cloud waste."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 80,
+      "skills": ["go", "kubernetes", "cloud", "react", "distributed_systems"]
+    },
+    "human_verdict": "GO",
+    "human_scores": {
+      "demand_pain": 4.6,
+      "competition": 3.5,
+      "feasibility": 4.5,
+      "risk": 3.8,
+      "differentiation": 4.0,
+      "learning": 4.8
+    },
+    "checked_by": "cloud_investor",
+    "notes": "Same idea as idea-eval-007, but large team (80 hrs/wk combined) makes the enterprise scope feasible: flips to GO."
+  },
+  {
+    "idea_id": "idea-eval-009",
+    "idea": {
+      "title": "Interactive WebAssembly SQLite Explorer for CS Students",
+      "description": "An in-browser database visualizer compiling SQLite to Wasm that illustrates B-tree node splits, WAL log checkpoints, and lock state transitions in real time."
+    },
+    "profile": {
+      "goal": "course_project",
+      "hours_per_week": 15,
+      "skills": ["c", "webassembly", "javascript", "react"]
+    },
+    "human_verdict": "GO",
+    "human_scores": {
+      "demand_pain": 4.2,
+      "competition": 4.0,
+      "feasibility": 4.0,
+      "risk": 4.5,
+      "differentiation": 4.4,
+      "learning": 5.0
+    },
+    "checked_by": "cs_professor",
+    "notes": "Clear GO for academic course project: outstanding pedagogy and learning value with zero deployment risk."
+  },
+  {
+    "idea_id": "idea-eval-010",
+    "idea": {
+      "title": "General AI Social Network for Pets",
+      "description": "An Instagram clone where pets wear smart tags that generate automated daily diary updates and photo captions using generative vision models."
+    },
+    "profile": {
+      "goal": "startup",
+      "hours_per_week": 15,
+      "skills": ["python", "react_native"]
+    },
+    "human_verdict": "NO-GO",
+    "human_scores": {
+      "demand_pain": 1.2,
+      "competition": 1.5,
+      "feasibility": 3.0,
+      "risk": 3.0,
+      "differentiation": 1.5,
+      "learning": 2.5
+    },
+    "checked_by": "accelerator_scout",
+    "notes": "Clear NO-GO: non-existent customer willingness to pay, weak retention mechanics, commodity clone."
+  }
+]

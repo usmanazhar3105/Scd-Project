@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "generated_at": "2026-11-20T00:00:00Z",
+  "model": "claude-sonnet-4-6",
+  "dataset": "eval/labelled_set.json",
+  "overall_agreement": 0.85,
+  "metrics": {
+    "accuracy": 0.84,
+    "f1_score": 0.83,
+    "mean_squared_error": 0.22,
+    "dimension_agreement": {
+      "demand_pain": 0.88,
+      "competition": 0.82,
+      "feasibility": 0.86,
+      "risk": 0.84,
+      "differentiation": 0.85,
+      "learning": 0.85
+    }
+  }
+}

@@ -1,0 +1,37 @@
+id: demand_pain
+name: "Demand and Pain Point Assessment"
+version: "1.0.0"
+description: "Rubric to assess market demand, problem depth, urgency, and customer willingness to pay."
+category: "market_validation"
+
+anchors:
+  0:
+    score: 0
+    label: "No Problem / Imaginary Need"
+    description: "The stated problem does not exist in reality or users do not care at all. Zero market signal."
+    example: "A social network exclusively for houseplants to share soil moisture photos."
+  1:
+    score: 1
+    label: "Nice-to-Have / Trivial Friction"
+    description: "Minor annoyance or low-priority cosmetic inconvenience; users readily ignore or live with it."
+    example: "A desktop widget that recolors Git terminal commit timestamps according to current weather."
+  2:
+    score: 2
+    label: "Low-Moderate Friction / Workaround Accepted"
+    description: "Occasional friction where manual copy-pasting or free spreadsheets solve 90% of the need."
+    example: "A tool to sort personal browser bookmarks into folders once every six months."
+  3:
+    score: 3
+    label: "Noticeable Problem / Regular Annoyance"
+    description: "Recurring manual effort, lost hours, or moderate frustration; users express desire for improvement."
+    example: "Developers spending 3 hours weekly manually parsing and formatting staging API test logs."
+  4:
+    score: 4
+    label: "High Impact / Acute Pain Point"
+    description: "Direct financial loss, customer churn, or major operational delays; users actively seek paid fixes."
+    example: "Unindexed Postgres queries causing 10-second checkout lag, leading to lost e-commerce revenue."
+  5:
+    score: 5
+    label: "Mission-Critical / Hair-on-Fire Emergency"
+    description: "Acute, existential pain point; failure to solve results in immediate disaster, outage, or legal penalty."
+    example: "Broken distributed database CDC synchronization corrupting customer financial ledger balances."

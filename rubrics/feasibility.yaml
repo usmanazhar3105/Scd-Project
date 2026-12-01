@@ -1,0 +1,37 @@
+id: feasibility
+name: "Technical Feasibility & Student Execution Capacity"
+version: "1.0.0"
+description: "Rubric assessing MVP scope vs student skills, compute constraints, and time commitments."
+category: "execution_validation"
+
+anchors:
+  0:
+    score: 0
+    label: "Completely Infeasible / Impossible for Team"
+    description: "Requires multi-billion dollar capital expenditure, custom silicon fabs, or breakthrough physics research."
+    example: "A college student proposing to manufacture a 2nm EUV photolithography semiconductor scanner."
+  1:
+    score: 1
+    label: "Severe Over-Scope & Massive Skill Gap"
+    description: "Requires advanced specialized domain expertise (distributed consensus, custom kernel drivers) with zero background."
+    example: "A solo beginner proposing a distributed ACID fault-tolerant database engine written in Rust in 4 weeks."
+  2:
+    score: 2
+    label: "High Technical Barrier / Tight Timeline"
+    description: "Feasible in theory, but requires extensive GPU compute or learning 4 new complex frameworks simultaneously."
+    example: "Training a custom 70B parameter multimodal model from scratch on a student laptop."
+  3:
+    score: 3
+    label: "Moderate Feasibility / Stretch Goal"
+    description: "Challenging but doable scope; student has core programming skills and needs to learn specific SDKs/protocols."
+    example: "Building a real-time collaborative code review canvas using WebSockets and CRDTs over 12 weeks."
+  4:
+    score: 4
+    label: "Strong Feasibility / Manageable MVP"
+    description: "Direct match with student's current tech stack; MVP easily built within allocated weekly hours."
+    example: "A FastAPI and React fullstack dashboard integrating Stripe webhooks and OpenAI embeddings."
+  5:
+    score: 5
+    label: "Optimal Feasibility / Lean & Immediate Fit"
+    description: "Compact scope, proven standard libraries, standard laptop compute, and immediate developer velocity."
+    example: "A Python CLI utility that parses SQL schemas and generates typed Pydantic models."

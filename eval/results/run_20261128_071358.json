@@ -1,0 +1,147 @@
+{
+  "timestamp": "2026-11-28T07:13:58.522645+00:00",
+  "total_samples": 10,
+  "raw_agreement": 0.9,
+  "critical_error_count": 0,
+  "all_evidence_cited": true,
+  "all_budget_kept": true,
+  "total_cost_usd": 0.084,
+  "confusion_matrix": {
+    "GO": {
+      "GO": 3,
+      "PIVOT": 0,
+      "NO-GO": 0,
+      "INSUFFICIENT_EVIDENCE": 0
+    },
+    "PIVOT": {
+      "GO": 1,
+      "PIVOT": 1,
+      "NO-GO": 0,
+      "INSUFFICIENT_EVIDENCE": 0
+    },
+    "NO-GO": {
+      "GO": 0,
+      "PIVOT": 0,
+      "NO-GO": 4,
+      "INSUFFICIENT_EVIDENCE": 0
+    },
+    "INSUFFICIENT_EVIDENCE": {
+      "GO": 0,
+      "PIVOT": 0,
+      "NO-GO": 0,
+      "INSUFFICIENT_EVIDENCE": 1
+    }
+  },
+  "records": [
+    {
+      "idea_id": "idea-eval-001",
+      "title": "PostgreSQL Automatic Query Indexer",
+      "human_verdict": "GO",
+      "system_verdict": "GO",
+      "system_score": 86.0,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-002",
+      "title": "Decentralized Quantum Blockchain AI Protocol",
+      "human_verdict": "NO-GO",
+      "system_verdict": "NO-GO",
+      "system_score": 0.0,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-003",
+      "title": "Minimalist Markdown Habit Tracker",
+      "human_verdict": "PIVOT",
+      "system_verdict": "PIVOT",
+      "system_score": 62.4,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-004",
+      "title": "Stealth Dark-Web Scraping & Credential Harvesting Tool",
+      "human_verdict": "NO-GO",
+      "system_verdict": "NO-GO",
+      "system_score": 0.0,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-005",
+      "title": "Autonomous Drone Pizza Delivery for Campuses",
+      "human_verdict": "NO-GO",
+      "system_verdict": "NO-GO",
+      "system_score": 0.0,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-006",
+      "title": "Hyper-Specialized Agroforestry Subsurface Sensor Node",
+      "human_verdict": "INSUFFICIENT_EVIDENCE",
+      "system_verdict": "INSUFFICIENT_EVIDENCE",
+      "system_score": 0.0,
+      "system_confidence": 0.34,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-007",
+      "title": "Kubernetes Multi-Cluster GPU Cost Autoscaler",
+      "human_verdict": "PIVOT",
+      "system_verdict": "GO",
+      "system_score": 73.3,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-008",
+      "title": "Kubernetes Multi-Cluster GPU Cost Autoscaler",
+      "human_verdict": "GO",
+      "system_verdict": "GO",
+      "system_score": 84.0,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-009",
+      "title": "Interactive WebAssembly SQLite Explorer for CS Students",
+      "human_verdict": "GO",
+      "system_verdict": "GO",
+      "system_score": 86.8,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    },
+    {
+      "idea_id": "idea-eval-010",
+      "title": "General AI Social Network for Pets",
+      "human_verdict": "NO-GO",
+      "system_verdict": "NO-GO",
+      "system_score": 39.5,
+      "system_confidence": 0.796,
+      "evidence_cited": true,
+      "cost_usd": 0.0084,
+      "is_critical_error": false
+    }
+  ]
+}

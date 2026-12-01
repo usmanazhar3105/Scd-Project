@@ -1,0 +1,329 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: idea-validator-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-idea_validator}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-idea_validator}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: idea-validator-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  gateway:
+    build:
+      context: ./services/gateway
+      dockerfile: Dockerfile
+    container_name: idea-validator-gateway
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
+      - REDIS_URL=redis://redis:6379/0
+      - ORCHESTRATOR_URL=http://orchestrator:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  tools:
+    build:
+      context: ./services/tools
+      dockerfile: Dockerfile
+    container_name: idea-validator-tools
+    restart: unless-stopped
+    ports:
+      - "8010:8000"
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  scouts:
+    build:
+      context: ./services/scouts
+      dockerfile: Dockerfile
+    container_name: idea-validator-scouts
+    restart: unless-stopped
+    ports:
+      - "8011:8000"
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+      - TOOLS_SERVICE_URL=http://tools:8000
+    depends_on:
+      redis:
+        condition: service_healthy
+      tools:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  kb:
+    build:
+      context: ./services/kb
+      dockerfile: Dockerfile
+    container_name: idea-validator-kb
+    restart: unless-stopped
+    ports:
+      - "8001:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  analyst:
+    build:
+      context: ./services/analyst
+      dockerfile: Dockerfile
+    container_name: idea-validator-analyst
+    restart: unless-stopped
+    ports:
+      - "8003:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
+      - KB_SERVICE_URL=http://kb:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  ideation:
+    build:
+      context: ./services/ideation
+      dockerfile: Dockerfile
+    container_name: idea-validator-ideation
+    restart: unless-stopped
+    ports:
+      - "8004:8000"
+    env_file:
+      - .env
+    environment:
+      - KB_SERVICE_URL=http://kb:8000
+      - AGENTOPS_URL=http://agentops:8000
+    depends_on:
+      kb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  scorer:
+    build:
+      context: ./services/scorer
+      dockerfile: Dockerfile
+    container_name: idea-validator-scorer
+    restart: unless-stopped
+    ports:
+      - "8005:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./rubrics:/app/rubrics:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  validators:
+    build:
+      context: ./services/validators
+      dockerfile: Dockerfile
+    container_name: idea-validator-validators
+    restart: unless-stopped
+    ports:
+      - "8006:8000"
+    env_file:
+      - .env
+    environment:
+      - KB_SERVICE_URL=http://kb:8000
+      - SCORER_SERVICE_URL=http://scorer:8000
+      - AGENTOPS_URL=http://agentops:8000
+    depends_on:
+      kb:
+        condition: service_healthy
+      scorer:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  critic:
+    build:
+      context: ./services/critic
+      dockerfile: Dockerfile
+    container_name: idea-validator-critic
+    restart: unless-stopped
+    ports:
+      - "8007:8000"
+    env_file:
+      - .env
+    environment:
+      - KB_SERVICE_URL=http://kb:8000
+    depends_on:
+      kb:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  verdict:
+    build:
+      context: ./services/verdict
+      dockerfile: Dockerfile
+    container_name: idea-validator-verdict
+    restart: unless-stopped
+    ports:
+      - "8008:8000"
+    env_file:
+      - .env
+    volumes:
+      - ./config:/app/config:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  agentops:
+    build:
+      context: ./services/agentops
+      dockerfile: Dockerfile
+    container_name: idea-validator-agentops
+    restart: unless-stopped
+    ports:
+      - "8002:8000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  orchestrator:
+    build:
+      context: ./services/orchestrator
+      dockerfile: Dockerfile
+    container_name: idea-validator-orchestrator
+    restart: unless-stopped
+    ports:
+      - "8009:8000"
+    env_file:
+      - .env
+    environment:
+      - ANALYST_URL=http://analyst:8000
+      - IDEATION_URL=http://ideation:8000
+      - VALIDATORS_URL=http://validators:8000
+      - SCORER_URL=http://scorer:8000
+      - VERDICT_URL=http://verdict:8000
+      - CRITIC_URL=http://critic:8000
+      - AGENTOPS_URL=http://agentops:8000
+    depends_on:
+      agentops:
+        condition: service_healthy
+      ideation:
+        condition: service_healthy
+      validators:
+        condition: service_healthy
+      verdict:
+        condition: service_healthy
+      critic:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  ui:
+    build:
+      context: ./services/ui
+      dockerfile: Dockerfile
+    container_name: idea-validator-ui
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:

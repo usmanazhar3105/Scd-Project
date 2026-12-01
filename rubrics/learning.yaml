@@ -1,0 +1,37 @@
+id: learning
+name: "Learning and Technical Growth Potential"
+version: "1.0.0"
+description: "Rubric evaluating student skill acquisition, engineering depth, architectural concepts, and portfolio strength."
+category: "educational_validation"
+
+anchors:
+  0:
+    score: 0
+    label: "Zero Learning Value / Trivial Repetition"
+    description: "Involves trivial repetitive tasks with zero intellectual challenge or new technical concepts."
+    example: "Re-creating a static HTML/CSS landing page that the student has built 5 times before."
+  1:
+    score: 1
+    label: "Minimal Skill Growth / Cookie-Cutter Tutorial"
+    description: "Follows a cookie-cutter YouTube tutorial line-by-line without understanding core engineering tradeoffs."
+    example: "Building a basic Todo app following a standard tutorial without custom state management or tests."
+  2:
+    score: 2
+    label: "Basic Fullstack Building / Standard Patterns"
+    description: "Reinforces familiar patterns (REST CRUD, relational tables) with modest new framework exposure."
+    example: "A standard blog engine with user login, CRUD posts, and basic SQLite storage."
+  3:
+    score: 3
+    label: "Solid Engineering Growth / New Frameworks"
+    description: "Exposes student to production practices: asynchronous programming, vector embeddings, caching, CI/CD."
+    example: "A FastAPI microservice using Redis pub/sub, asyncpg connection pooling, and Docker containerization."
+  4:
+    score: 4
+    label: "High Technical Depth / Advanced Systems Design"
+    description: "Tackles non-trivial engineering domains: distributed systems, consensus, query parsing, or machine learning pipelines."
+    example: "Building a PostgreSQL query parser and query plan visualizer with AST analysis and synthetic benchmark load."
+  5:
+    score: 5
+    label: "Transformative Technical Mastery / Exceptional Portfolio Value"
+    description: "State-of-the-art engineering: novel algorithms, custom compiler/runtime, low-level systems, or multi-agent orchestration."
+    example: "Designing an end-to-end multi-agent deterministic coordination runtime with pgvector hybrid search and cross-encoder reranking."

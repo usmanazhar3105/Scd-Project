@@ -1,0 +1,48 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: idea-validator-eval-job
+  namespace: idea-validator
+  labels:
+    app: idea-validator
+    component: evaluation-benchmark
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 2
+  template:
+    metadata:
+      labels:
+        job: eval-nightly
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: eval-runner
+          image: idea-validator-verdict:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - jobs/evaluation/run_eval.py
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: WEIGHTS_PATH
+              value: "/app/config/weights.json"
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi
+          volumeMounts:
+            - name: eval-results
+              mountPath: /app/eval/results
+            - name: config-volume
+              mountPath: /app/config
+              readOnly: true
+      volumes:
+        - name: eval-results
+          emptyDir: {}
+        - name: config-volume
+          configMap:
+            name: idea-validator-config
