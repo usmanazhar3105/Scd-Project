@@ -77,12 +77,12 @@ def upgrade() -> None:
         sa.Column("team_size", sa.Integer(), nullable=False, default=1),
         sa.Column(
             "compute",
-            sa.Enum("laptop", "free_gpu", "paid", name="compute_enum"),
+            compute_enum,
             nullable=False,
         ),
         sa.Column(
             "goal",
-            sa.Enum("startup", "portfolio", "course_project", name="goal_enum"),
+            goal_enum,
             nullable=False,
         ),
         sa.Column("interests", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
@@ -101,7 +101,7 @@ def upgrade() -> None:
         sa.Column("title", sa.String(length=255), nullable=False),
         sa.Column(
             "source",
-            sa.Enum("own", "generated", name="idea_source_enum"),
+            idea_source_enum,
             nullable=False,
         ),
     )
@@ -142,9 +142,7 @@ def upgrade() -> None:
         ),
         sa.Column(
             "verdict",
-            sa.Enum(
-                "GO", "PIVOT", "NO-GO", "INSUFFICIENT_EVIDENCE", name="verdict_enum"
-            ),
+            verdict_enum,
             nullable=False,
         ),
         sa.Column("score", sa.Float(), nullable=False),
