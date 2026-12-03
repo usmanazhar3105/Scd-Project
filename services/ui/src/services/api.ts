@@ -2,6 +2,13 @@ import { Profile, Idea, IdeaVersion, User } from '../types';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
 
+// FastAPI sends validation errors as a list; show their messages, not [object Object].
+async function failure(res: Response, fallback: string): Promise<Error> {
+  const { detail } = await res.json().catch(() => ({ detail: undefined }));
+  if (Array.isArray(detail)) return new Error(detail.map((d) => d.msg).join(', '));
+  return new Error(typeof detail === 'string' ? detail : fallback);
+}
+
 class ApiClient {
   private getHeaders(): HeadersInit {
     const headers: HeadersInit = {
@@ -22,8 +29,7 @@ class ApiClient {
       body: JSON.stringify({ email, password }),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Registration failed' }));
-      throw new Error(error.detail || 'Registration failed');
+      throw await failure(res, 'Registration failed');
     }
     const data = await res.json();
     localStorage.setItem('access_token', data.access_token);
@@ -37,8 +43,7 @@ class ApiClient {
       body: JSON.stringify({ email, password }),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Login failed' }));
-      throw new Error(error.detail || 'Login failed');
+      throw await failure(res, 'Login failed');
     }
     const data = await res.json();
     localStorage.setItem('access_token', data.access_token);
@@ -60,8 +65,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Failed to fetch profile' }));
-      throw new Error(error.detail || 'Failed to fetch profile');
+      throw await failure(res, 'Failed to fetch profile');
     }
     return res.json();
   }
@@ -73,8 +77,7 @@ class ApiClient {
       body: JSON.stringify(profile),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Failed to update profile' }));
-      throw new Error(error.detail || 'Failed to update profile');
+      throw await failure(res, 'Failed to update profile');
     }
     return res.json();
   }
@@ -86,8 +89,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Failed to fetch ideas' }));
-      throw new Error(error.detail || 'Failed to fetch ideas');
+      throw await failure(res, 'Failed to fetch ideas');
     }
     return res.json();
   }
@@ -98,8 +100,7 @@ class ApiClient {
       headers: this.getHeaders(),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Failed to fetch versions' }));
-      throw new Error(error.detail || 'Failed to fetch versions');
+      throw await failure(res, 'Failed to fetch versions');
     }
     return res.json();
   }
@@ -112,8 +113,7 @@ class ApiClient {
       body: JSON.stringify({ answer, question }),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Failed to submit answer' }));
-      throw new Error(error.detail || 'Failed to submit answer');
+      throw await failure(res, 'Failed to submit answer');
     }
     return res.json();
   }
@@ -126,8 +126,7 @@ class ApiClient {
       body: JSON.stringify({ run_id: runId, action, decision }),
     });
     if (!res.ok) {
-      const error = await res.json().catch(() => ({ detail: 'Failed to submit approval' }));
-      throw new Error(error.detail || 'Failed to submit approval');
+      throw await failure(res, 'Failed to submit approval');
     }
     return res.json();
   }
