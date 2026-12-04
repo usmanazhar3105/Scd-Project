@@ -1,7 +1,13 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { clsx } from 'clsx';
 import { useAuth } from '../context/AuthContext';
-import { Sparkles, ArrowRight, Lock, Mail, AlertCircle } from 'lucide-react';
+import { Logo } from '../components/Logo';
+import { BalanceLine } from '../components/BalanceLine';
+import { PresetSwitch } from '../components/PresetSwitch';
+import { SAMPLE_IDEA, SAMPLE_SCORES } from '../domain/sample';
+import { VERDICTS, evaluate } from '../domain/verdict';
+import { GoalType } from '../types';
 
 export const AuthPage: React.FC = () => {
   const [isRegister, setIsRegister] = useState(false);
@@ -9,123 +15,117 @@ export const AuthPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [goal, setGoal] = useState<GoalType>('startup');
 
   const { login, register } = useAuth();
   const navigate = useNavigate();
+
+  const result = evaluate(SAMPLE_SCORES, goal);
+  const style = VERDICTS[result.verdict];
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setIsLoading(true);
-
     try {
       if (isRegister) {
         await register(email, password);
         navigate('/profile');
       } else {
         await login(email, password);
-        navigate('/discover');
+        navigate('/dashboard');
       }
     } catch (err: any) {
-      setError(err.message || 'Authentication failed. Please try again.');
+      setError(err.message || 'Sign in failed. Try again.');
     } finally {
       setIsLoading(false);
     }
   };
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900/90 border border-slate-800 rounded-3xl p-8 shadow-2xl backdrop-blur-xl">
-        {/* Brand header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 items-center justify-center shadow-lg shadow-emerald-500/20 mb-3">
-            <Sparkles className="w-6 h-6 text-slate-950" />
-          </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">
-            {isRegister ? 'Create an Account' : 'Welcome Back'}
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            {isRegister
-              ? 'Join Idea Validator to stress-test your startup concepts'
-              : 'Sign in to access your validation reports and scouts'}
-          </p>
-        </div>
-
-        {/* Tab switch */}
-        <div className="flex bg-slate-950 p-1 rounded-xl mb-6 border border-slate-800">
-          <button
-            type="button"
-            onClick={() => { setIsRegister(false); setError(null); }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
-              !isRegister ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => { setIsRegister(true); setError(null); }}
-            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
-              isRegister ? 'bg-slate-800 text-white shadow-sm' : 'text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            Create Account
-          </button>
-        </div>
-
-        {error && (
-          <div className="mb-5 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <div className="grid min-h-screen lg:grid-cols-[1.25fr_1fr]">
+      {/* On small screens the form comes first. */}
+      <section className="order-last flex flex-col gap-8 bg-brand p-6 text-white sm:p-10 lg:order-first">
+        <Logo light />
+        <div className="my-auto space-y-8">
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="founder@venture.com"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition-all"
-              />
+            <h1 className="max-w-xl font-display text-4xl font-extrabold leading-[0.98] tracking-tight sm:text-6xl">
+              Find out if your idea holds up before you build it.
+            </h1>
+            <p className="mt-5 max-w-md text-lg leading-relaxed text-white/85">
+              Six scores, weighed against what you are building for, ending in a clear go, pivot or no-go.
+            </p>
+          </div>
+
+          <figure className="max-w-2xl rounded-2xl bg-sheet p-5 text-ink sm:p-6">
+            <figcaption className="mb-4">
+              <p className="text-sm text-muted">Example idea</p>
+              <p className="mt-1 font-medium leading-snug">{SAMPLE_IDEA}</p>
+            </figcaption>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <PresetSwitch value={goal} onChange={setGoal} label="Try a goal on the example" />
+              <p className={clsx('rounded-full px-4 py-1 font-display text-2xl font-extrabold tabular-nums', style.soft, style.text)} aria-live="polite">
+                {style.word} {result.score.toFixed(1)}
+              </p>
             </div>
-          </div>
+            <BalanceLine scores={SAMPLE_SCORES} goal={goal} />
+          </figure>
+        </div>
+      </section>
 
-          <div>
-            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1.5">
-              Password {isRegister && <span className="text-slate-500 font-normal">(min 6 characters)</span>}
+      <section className="flex items-center justify-center bg-sheet p-6 py-14 sm:p-12">
+        <div className="w-full max-w-sm">
+          <div className="mb-10 lg:hidden">
+            <Logo />
+          </div>
+          <h2 className="text-2xl font-semibold tracking-tight">{isRegister ? 'Create your account' : 'Sign in'}</h2>
+          <p className="mt-2 text-muted">
+            {isRegister ? 'Next, tell us about your team so scores fit you.' : 'Pick up where you left off.'}
+          </p>
+
+          <form onSubmit={handleSubmit} className="mt-8 space-y-4">
+            {error && (
+              <p role="alert" className="notice-error">
+                {error}
+              </p>
+            )}
+            <label className="block">
+              <span className="label">Email</span>
+              <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" className="field h-10" />
             </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+            <label className="block">
+              <span className="label">Password</span>
               <input
                 type="password"
                 required
                 minLength={6}
+                autoComplete={isRegister ? 'new-password' : 'current-password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500 transition-all"
+                placeholder={isRegister ? 'At least 6 characters' : ''}
+                className="field h-10"
               />
-            </div>
-          </div>
+            </label>
+            <button type="submit" disabled={isLoading} className="btn-primary h-10 w-full">
+              {isLoading ? 'One moment' : isRegister ? 'Create account' : 'Sign in'}
+            </button>
+          </form>
 
-          <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full mt-2 py-3 rounded-xl font-semibold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 disabled:opacity-50 transition-all"
-          >
-            <span>{isLoading ? 'Processing...' : isRegister ? 'Register & Continue' : 'Sign In'}</span>
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        </form>
-      </div>
+          <p className="mt-6 text-sm text-muted">
+            {isRegister ? 'Already have an account?' : 'New here?'}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                setIsRegister(!isRegister);
+                setError(null);
+              }}
+              className="link"
+            >
+              {isRegister ? 'Sign in instead' : 'Create an account'}
+            </button>
+          </p>
+        </div>
+      </section>
     </div>
   );
 };

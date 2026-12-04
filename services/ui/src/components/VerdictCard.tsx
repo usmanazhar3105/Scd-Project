@@ -1,208 +1,127 @@
-import React, { useState } from 'react';
-import { VerdictData } from '../types';
-import {
-  CheckCircle,
-  AlertTriangle,
-  XCircle,
-  HelpCircle,
-  ExternalLink,
-  ChevronDown,
-  ChevronUp,
-  ShieldCheck,
-  TrendingUp,
-  ArrowRight,
-} from 'lucide-react';
+import React from 'react';
+import { clsx } from 'clsx';
+import { ChevronDown } from 'lucide-react';
+import { DIMENSIONS, PRESETS, Scores, VERDICTS, evaluate } from '../domain/verdict';
+import { SAMPLE_EVIDENCE, SAMPLE_RISKS } from '../domain/sample';
+import { GoalType } from '../types';
+import { BalanceLine } from './BalanceLine';
+import { PresetSwitch } from './PresetSwitch';
 
-interface VerdictCardProps {
-  verdict: VerdictData;
+interface Props {
+  scores: Scores;
+  goal: GoalType;
+  onGoalChange: (goal: GoalType) => void;
 }
 
-export const VerdictCard: React.FC<VerdictCardProps> = ({ verdict }) => {
-  const [showEvidence, setShowEvidence] = useState(false);
-
-  // Badge styling based on verdict type
-  const getBadgeConfig = (v: string) => {
-    switch (v) {
-      case 'GO':
-        return {
-          bg: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400',
-          dot: 'bg-emerald-400',
-          icon: CheckCircle,
-          label: 'GO — Strong Venture Potential',
-          desc: 'High demand signals, strong economic viability, and manageable friction.',
-        };
-      case 'PIVOT':
-        return {
-          bg: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
-          dot: 'bg-amber-400',
-          icon: AlertTriangle,
-          label: 'PIVOT — Needs Strategic Adjustment',
-          desc: 'Core demand exists but current scope, pricing, or wedge requires adjustments.',
-        };
-      case 'NO-GO':
-        return {
-          bg: 'bg-rose-500/10 border-rose-500/30 text-rose-400',
-          dot: 'bg-rose-400',
-          icon: XCircle,
-          label: 'NO-GO — Low Feasibility or Weak Demand',
-          desc: 'Severe headwinds: saturated market, low willingness to pay, or high execution risk.',
-        };
-      default:
-        return {
-          bg: 'bg-slate-500/10 border-slate-500/30 text-slate-400',
-          dot: 'bg-slate-400',
-          icon: HelpCircle,
-          label: 'INSUFFICIENT EVIDENCE',
-          desc: 'Signals were sparse or inconclusive. Run specialized scouts to gather deeper market data.',
-        };
-    }
-  };
-
-  const badge = getBadgeConfig(verdict.verdict);
-  const VerdictIcon = badge.icon;
-
-  const getScoreColor = (score: number) => {
-    if (score >= 75) return 'text-emerald-400 bg-emerald-500';
-    if (score >= 50) return 'text-amber-400 bg-amber-500';
-    return 'text-rose-400 bg-rose-500';
-  };
+export const VerdictCard: React.FC<Props> = ({ scores, goal, onGoalChange }) => {
+  const result = evaluate(scores, goal);
+  const preset = PRESETS[goal];
+  const style = VERDICTS[result.verdict];
+  const labelOf = (key: string) => DIMENSIONS.find((d) => d.key === key)!.label;
 
   return (
-    <div className="bg-slate-900/90 border border-slate-800 rounded-2xl shadow-xl overflow-hidden backdrop-blur-sm">
-      {/* Top Banner */}
-      <div className={`p-6 border-b border-slate-800/80 flex flex-col md:flex-row md:items-center justify-between gap-4 ${badge.bg}`}>
-        <div className="flex items-start gap-4">
-          <div className="p-2.5 rounded-xl bg-slate-950/40 border border-white/10 shrink-0">
-            <VerdictIcon className="w-8 h-8" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-2xl tracking-wide uppercase">{verdict.verdict}</span>
-              <span className="text-xs px-2.5 py-0.5 rounded-full font-semibold border bg-slate-950/60">
-                Score: {verdict.score.toFixed(1)} / 100
-              </span>
-            </div>
-            <p className="text-sm mt-1 opacity-90 max-w-xl">{badge.desc}</p>
-          </div>
+    <article className="sheet overflow-hidden">
+      <header className={clsx('flex flex-wrap items-end justify-between gap-6 p-6 sm:p-8', style.soft)}>
+        <div aria-live="polite">
+          <h2 className={clsx('font-display text-6xl font-extrabold leading-none tracking-tight sm:text-7xl', style.text)}>
+            {style.word}
+          </h2>
+          <p className="mt-3 max-w-md text-base font-medium">{style.meaning}</p>
         </div>
-
-        {/* Metrics Pill */}
-        <div className="flex items-center gap-4 bg-slate-950/60 px-4 py-2.5 rounded-xl border border-white/10 shrink-0">
-          <div>
-            <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Confidence</div>
-            <div className="text-base font-bold text-white">{(verdict.confidence * 100).toFixed(0)}%</div>
-          </div>
-          <div className="h-8 w-px bg-slate-800" />
-          <div>
-            <div className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Stability</div>
-            <div className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" />
-              <span>{verdict.stability}</span>
-            </div>
-          </div>
+        <div className="sm:text-right">
+          <p className="font-display text-5xl font-extrabold leading-none tabular-nums">{result.score.toFixed(1)}</p>
+          <p className="mt-1 text-sm text-muted">out of 100</p>
+          <p className="mt-2 text-sm font-semibold">
+            {result.borderline ? 'Borderline: a small change flips it' : 'Stable under small changes'}
+          </p>
         </div>
-      </div>
+      </header>
 
-      <div className="p-6 space-y-8">
-        {/* 6 Dimensions Progress Bars */}
-        <div>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2 mb-4">
-            <TrendingUp className="w-4 h-4 text-emerald-400" />
-            <span>6 Dimension Assessment</span>
-          </h3>
+      <div className="space-y-10 p-6 sm:p-8">
+        <section>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-semibold">Where the score comes from</h3>
+              <p className="text-sm text-muted">Switch goals to weigh the same scores differently. {preset.summary}</p>
+            </div>
+            <PresetSwitch value={goal} onChange={onGoalChange} label="Weigh the result as" />
+          </div>
+          <BalanceLine scores={scores} goal={goal} />
+        </section>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {verdict.dimensions.map((dim, idx) => {
-              const colorCls = getScoreColor(dim.score);
-              return (
-                <div key={idx} className="bg-slate-950/60 border border-slate-800/80 rounded-xl p-4">
-                  <div className="flex justify-between items-center mb-1.5">
-                    <span className="text-sm font-medium text-slate-200">{dim.dimension}</span>
-                    <span className="text-sm font-bold text-slate-100">{dim.score.toFixed(0)}%</span>
-                  </div>
-
-                  {/* Progress bar */}
-                  <div className="w-full bg-slate-800/80 rounded-full h-2.5 overflow-hidden">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ease-out ${colorCls.split(' ')[1]}`}
-                      style={{ width: `${Math.min(100, Math.max(5, dim.score))}%` }}
-                    />
-                  </div>
-
-                  <div className="flex justify-between items-center mt-2 text-[11px] text-slate-400">
-                    <span>Confidence: {(dim.conf * 100).toFixed(0)}%</span>
-                    {dim.evidence?.quotes?.length ? (
-                      <span className="text-emerald-400/90 font-medium">
-                        {dim.evidence.quotes.length} citations
-                      </span>
-                    ) : null}
-                  </div>
+        <section>
+          <h3 className="mb-1 font-semibold">Six scores, each out of 5</h3>
+          <p className="mb-4 text-sm text-muted">
+            The red tick marks {preset.floor}. Any score below it blocks a go, whatever the total.
+          </p>
+          <ul className="divide-y divide-line border-y border-line">
+            {DIMENSIONS.map((d) => (
+              <li key={d.key} className="grid grid-cols-[1fr_auto] items-center gap-x-5 gap-y-2 py-3.5 sm:grid-cols-[17rem_1fr_6rem]">
+                <div>
+                  <p className="font-semibold">{d.label}</p>
+                  <p className="text-sm text-muted">{d.hint}</p>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+                <div className="relative order-last col-span-2 h-2.5 rounded-full bg-mist sm:order-none sm:col-span-1">
+                  <div
+                    className="h-full rounded-full bg-brand transition-[width] duration-300"
+                    style={{ width: `${(scores[d.key] / 5) * 100}%` }}
+                  />
+                  <span className="absolute -top-1 h-[18px] w-0.5 bg-nogo" style={{ left: `${(preset.floor / 5) * 100}%` }} />
+                </div>
+                <p className="text-right tabular-nums">
+                  <span className="text-lg font-bold">{scores[d.key].toFixed(1)}</span>
+                  <span className="block text-xs text-muted">{Math.round(preset.weights[d.key] * 100)}% weight</span>
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
 
-        {/* "What would make this GO?" Section */}
-        {verdict.whatWouldMakeItGo && verdict.whatWouldMakeItGo.length > 0 && (
-          <div className="bg-gradient-to-r from-emerald-950/30 via-slate-900 to-slate-900 border border-emerald-500/20 rounded-xl p-5">
-            <h4 className="text-emerald-400 font-bold text-sm uppercase tracking-wide flex items-center gap-2 mb-3">
-              <ArrowRight className="w-4 h-4" />
-              <span>What Would Make This a "GO"?</span>
-            </h4>
-            <ul className="space-y-2 text-sm text-slate-300">
-              {verdict.whatWouldMakeItGo.map((item, i) => (
-                <li key={i} className="flex items-start gap-2.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 mt-2 shrink-0" />
-                  <span>{item}</span>
+        <div className="grid gap-8 md:grid-cols-2">
+          {result.verdict !== 'GO' && (
+            <section>
+              <h3 className="mb-3 font-semibold">What would make it a go</h3>
+              {result.fixes.length ? (
+                <ul className="space-y-2">
+                  {result.fixes.map((f) => (
+                    <li key={f.key} className="rounded-xl bg-go-soft px-4 py-3 text-sm">
+                      Raise <strong>{labelOf(f.key).toLowerCase()}</strong> from {f.from.toFixed(1)} to {f.to.toFixed(1)} and
+                      the total becomes <strong>{f.newScore.toFixed(1)}</strong>.
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-muted">No single one-point improvement is enough. Rethink the idea's shape.</p>
+              )}
+            </section>
+          )}
+          <section>
+            <h3 className="mb-3 font-semibold">Main risks</h3>
+            <ul className="space-y-3 text-sm leading-relaxed">
+              {SAMPLE_RISKS.map((risk) => (
+                <li key={risk} className="rounded-xl bg-nogo-soft px-4 py-3">
+                  {risk}
                 </li>
               ))}
             </ul>
-          </div>
-        )}
-
-        {/* Evidence & Citations Toggle */}
-        <div className="border-t border-slate-800/80 pt-4">
-          <button
-            onClick={() => setShowEvidence(!showEvidence)}
-            className="flex items-center justify-between w-full text-slate-400 hover:text-slate-200 text-sm font-medium py-1 transition-colors"
-          >
-            <span>Market Evidence & Citations ({verdict.citations?.length || 0})</span>
-            {showEvidence ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </button>
-
-          {showEvidence && (
-            <div className="mt-3 space-y-3">
-              {verdict.citations && verdict.citations.length > 0 ? (
-                verdict.citations.map((cite, i) => (
-                  <div key={i} className="p-3.5 bg-slate-950 rounded-xl border border-slate-800 text-xs">
-                    <div className="flex items-center justify-between text-slate-400 mb-1">
-                      <span className="font-semibold text-slate-300">{cite.title}</span>
-                      <span className="px-2 py-0.5 rounded bg-slate-800 text-emerald-400">{cite.source}</span>
-                    </div>
-                    <p className="text-slate-300 italic mb-2">"{cite.excerpt}"</p>
-                    {cite.url && (
-                      <a
-                        href={cite.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-emerald-400 hover:underline flex items-center gap-1 inline-flex"
-                      >
-                        <span>View Source</span>
-                        <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
-                ))
-              ) : (
-                <div className="text-slate-500 text-xs italic p-2">
-                  No explicit web URLs indexed for this version.
-                </div>
-              )}
-            </div>
-          )}
+          </section>
         </div>
+
+        <details className="group border-t border-line pt-4">
+          <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
+            Evidence ({SAMPLE_EVIDENCE.length} sample quotes)
+            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="mt-4 grid gap-4 md:grid-cols-2">
+            {SAMPLE_EVIDENCE.map((e) => (
+              <figure key={e.title} className="rounded-xl bg-mist p-4">
+                <blockquote className="leading-relaxed">“{e.excerpt}”</blockquote>
+                <figcaption className="mt-2 text-sm text-muted">{e.title}, made up for this sample</figcaption>
+              </figure>
+            ))}
+          </div>
+        </details>
       </div>
-    </div>
+    </article>
   );
 };

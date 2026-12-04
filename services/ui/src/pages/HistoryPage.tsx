@@ -1,213 +1,179 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { clsx } from 'clsx';
+import { ChevronDown } from 'lucide-react';
 import { api } from '../services/api';
-import { Idea, IdeaVersion } from '../types';
-import {
-  History,
-  GitCompare,
-  ArrowRight,
-  TrendingUp,
-  Clock,
-  Layers,
-  ChevronRight,
-} from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { GoalType, Idea, IdeaVersion } from '../types';
+import { PresetSwitch } from '../components/PresetSwitch';
+import { PageHeader, Panel } from '../components/Panel';
+import { DIMENSIONS, VERDICTS, evaluate } from '../domain/verdict';
+import { SAMPLE_PREVIOUS_SCORES, SAMPLE_SCORES } from '../domain/sample';
 
-interface ComparisonData {
-  ideaA: { title: string; version: string; scores: Record<string, number> };
-  ideaB: { title: string; version: string; scores: Record<string, number> };
-}
+const Comparison: React.FC = () => {
+  const { profile } = useAuth();
+  const [goal, setGoal] = useState<GoalType>(profile?.goal || 'startup');
+  const versions = [
+    { name: 'First version', result: evaluate(SAMPLE_PREVIOUS_SCORES, goal) },
+    { name: 'Second version', result: evaluate(SAMPLE_SCORES, goal) },
+  ];
+  const left = (score: number) => `${(score / 5) * 100}%`;
+
+  return (
+    <Panel
+      title="Compare two versions"
+      description="Example data, not your ideas. Saved results are not connected yet."
+      actions={<PresetSwitch value={goal} onChange={setGoal} label="Compare as" />}
+    >
+      <div className="mb-6 grid gap-3 sm:grid-cols-2">
+        {versions.map(({ name, result }) => (
+          <div key={name} className={clsx('rounded-lg p-4', VERDICTS[result.verdict].soft)}>
+            <p className="text-sm font-semibold">{name}</p>
+            <p className={clsx('font-display text-3xl font-extrabold tabular-nums', VERDICTS[result.verdict].text)}>
+              {VERDICTS[result.verdict].word} {result.score.toFixed(1)}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <p className="mb-2 flex gap-5 text-sm text-muted">
+        <span className="flex items-center gap-1.5">
+          <i className="h-3 w-3 rounded-full border-2 border-muted bg-sheet" />
+          First
+        </span>
+        <span className="flex items-center gap-1.5">
+          <i className="h-3 w-3 rounded-full bg-brand" />
+          Second
+        </span>
+      </p>
+      <ul className="divide-y divide-line">
+        {DIMENSIONS.map((d) => {
+          const a = SAMPLE_PREVIOUS_SCORES[d.key];
+          const b = SAMPLE_SCORES[d.key];
+          const delta = b - a;
+          return (
+            <li key={d.key} className="grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-3 py-3.5 sm:grid-cols-[11rem_1fr_3.5rem]">
+              <p className="text-sm font-semibold">{d.label}</p>
+              <div
+                className="relative order-last col-span-2 mx-2 h-1 rounded bg-line sm:order-none sm:col-span-1"
+                role="img"
+                aria-label={`From ${a} to ${b} out of 5`}
+              >
+                <span className="absolute h-1 bg-brand" style={{ left: left(Math.min(a, b)), width: left(Math.abs(delta)) }} />
+                <span
+                  className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-muted bg-sheet"
+                  style={{ left: left(a) }}
+                />
+                <span className="absolute top-1/2 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand" style={{ left: left(b) }} />
+              </div>
+              <p className={clsx('text-right text-sm font-bold tabular-nums', delta > 0 ? 'text-go' : delta < 0 ? 'text-nogo' : 'text-muted')}>
+                {delta > 0 ? '+' : ''}
+                {delta.toFixed(1)}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
+  );
+};
+
+const IdeaRow: React.FC<{ idea: Idea }> = ({ idea }) => {
+  const [open, setOpen] = useState(false);
+  const [versions, setVersions] = useState<IdeaVersion[] | null>(null);
+  const [error, setError] = useState('');
+
+  const toggle = async () => {
+    setOpen(!open);
+    if (open || versions) return;
+    setError('');
+    try {
+      setVersions(await api.getIdeaVersions(idea.id));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className="grid w-full grid-cols-[1fr_auto_auto] items-center gap-4 px-5 py-3.5 text-left text-sm hover:bg-mist/70"
+      >
+        <span className="truncate font-semibold">{idea.title}</span>
+        <span className="badge bg-mist text-muted">{idea.source === 'own' ? 'Your idea' : 'Suggested'}</span>
+        <ChevronDown className={clsx('h-4 w-4 text-muted transition-transform', open && 'rotate-180')} />
+      </button>
+      {open && (
+        <div className="space-y-3 bg-mist/40 px-5 py-4">
+          {error && (
+            <p role="alert" className="notice-error">
+              Could not load versions: {error}
+            </p>
+          )}
+          {!versions && !error && <p className="text-sm text-muted">Loading versions</p>}
+          {versions?.length === 0 && <p className="text-sm text-muted">No versions saved for this idea.</p>}
+          {versions?.map((v) => (
+            <div key={v.id} className="rounded-lg border border-line bg-sheet p-4">
+              <p className="text-sm font-semibold">
+                Version {v.version}
+                <span className="font-normal text-muted">, {new Date(v.created_at).toLocaleDateString()}</span>
+              </p>
+              <p className="mt-1 whitespace-pre-line text-sm leading-relaxed">{v.text}</p>
+            </div>
+          ))}
+        </div>
+      )}
+    </li>
+  );
+};
 
 export const HistoryPage: React.FC = () => {
   const [ideas, setIdeas] = useState<Idea[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [selectedIdeaA, setSelectedIdeaA] = useState<string>('sample-1');
-  const [selectedIdeaB, setSelectedIdeaB] = useState<string>('sample-2');
-
-  const dimensionKeys = [
-    'Demand & Pain Severity',
-    'Market Size & Growth',
-    'Technical Feasibility',
-    'Competition & Moat',
-    'Unit Economics',
-    'Novelty & Differentiation',
-  ];
-
-  // Mocked comparison presets for visualization
-  const comparisonData: ComparisonData = {
-    ideaA: {
-      title: 'Postgres Query Anti-Pattern Interceptor (v2)',
-      version: 'v2.0 (Refined self-host wedge)',
-      scores: {
-        'Demand & Pain Severity': 88,
-        'Market Size & Growth': 79,
-        'Technical Feasibility': 85,
-        'Competition & Moat': 74,
-        'Unit Economics': 86,
-        'Novelty & Differentiation': 88,
-      },
-    },
-    ideaB: {
-      title: 'Postgres Query Anti-Pattern Interceptor (v1)',
-      version: 'v1.0 (Initial cloud SaaS idea)',
-      scores: {
-        'Demand & Pain Severity': 72,
-        'Market Size & Growth': 82,
-        'Technical Feasibility': 68,
-        'Competition & Moat': 58,
-        'Unit Economics': 64,
-        'Novelty & Differentiation': 71,
-      },
-    },
-  };
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchIdeas = async () => {
-      try {
-        const list = await api.getIdeas();
-        setIdeas(list);
-      } catch (err) {
-        console.error('Error fetching user ideas:', err);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-    fetchIdeas();
+    api
+      .getIdeas()
+      .then(setIdeas)
+      .catch((err) => setError(err.message))
+      .finally(() => setIsLoading(false));
   }, []);
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-8">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-extrabold text-white tracking-tight flex items-center gap-3">
-          <History className="w-8 h-8 text-emerald-400" />
-          <span>Idea History & 6-Dimension Comparison</span>
-        </h1>
-        <p className="text-slate-400 text-sm mt-1">
-          Review historical validation versions and compare iterations side-by-side across all validation pillars.
-        </p>
-      </div>
+    <div className="page space-y-6">
+      <PageHeader title="History" description="Ideas you have saved, and whether a revision made them stronger." />
 
-      {/* Side-by-Side 6 Dimensions Comparison Card */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 shadow-xl mb-10">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4 mb-6">
-          <div className="flex items-center gap-2">
-            <GitCompare className="w-5 h-5 text-emerald-400" />
-            <h2 className="text-base font-bold text-white">Side-by-Side Dimension Comparison</h2>
-          </div>
-          <span className="text-xs px-2.5 py-1 rounded-full bg-slate-800 text-slate-300 font-medium">
-            Comparing Version Delta
-          </span>
-        </div>
-
-        {/* Head-to-Head Titles */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
-          <div className="p-4 rounded-xl bg-slate-950 border border-emerald-500/20">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 mb-1">Iteration A (Current)</div>
-            <div className="font-bold text-white text-base">{comparisonData.ideaA.title}</div>
-            <div className="text-xs text-slate-400 mt-1">{comparisonData.ideaA.version}</div>
-          </div>
-
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Iteration B (Previous)</div>
-            <div className="font-bold text-white text-base">{comparisonData.ideaB.title}</div>
-            <div className="text-xs text-slate-400 mt-1">{comparisonData.ideaB.version}</div>
-          </div>
-        </div>
-
-        {/* 6 Dimensions Head-to-Head Table */}
-        <div className="space-y-4">
-          {dimensionKeys.map((dim) => {
-            const scoreA = comparisonData.ideaA.scores[dim] || 0;
-            const scoreB = comparisonData.ideaB.scores[dim] || 0;
-            const delta = scoreA - scoreB;
-
-            return (
-              <div key={dim} className="p-4 rounded-xl bg-slate-950/60 border border-slate-800/80">
-                <div className="flex justify-between items-center mb-2">
-                  <span className="text-sm font-semibold text-slate-200">{dim}</span>
-                  <div className="flex items-center gap-2">
-                    <span className={`text-xs font-bold px-2 py-0.5 rounded ${
-                      delta > 0
-                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                        : delta < 0
-                        ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                        : 'bg-slate-800 text-slate-400'
-                    }`}>
-                      {delta > 0 ? `+${delta}%` : `${delta}%`}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Score A Bar */}
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Iteration A</span>
-                      <span className="font-bold text-emerald-400">{scoreA}%</span>
-                    </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div className="bg-emerald-500 h-full rounded-full transition-all duration-500" style={{ width: `${scoreA}%` }} />
-                    </div>
-                  </div>
-
-                  {/* Score B Bar */}
-                  <div>
-                    <div className="flex justify-between text-xs text-slate-400 mb-1">
-                      <span>Iteration B</span>
-                      <span className="font-bold text-slate-300">{scoreB}%</span>
-                    </div>
-                    <div className="w-full bg-slate-800 rounded-full h-2 overflow-hidden">
-                      <div className="bg-slate-600 h-full rounded-full transition-all duration-500" style={{ width: `${scoreB}%` }} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Saved Ideas List */}
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6">
-        <h2 className="text-base font-bold text-white mb-4 flex items-center gap-2">
-          <Layers className="w-5 h-5 text-emerald-400" />
-          <span>Your Validated Ideas ({ideas.length > 0 ? ideas.length : '1 Sample Indexed'})</span>
-        </h2>
-
-        {ideas.length > 0 ? (
-          <div className="divide-y divide-slate-800">
-            {ideas.map((idea) => (
-              <div key={idea.id} className="py-4 flex items-center justify-between">
-                <div>
-                  <h3 className="font-semibold text-white text-sm">{idea.title}</h3>
-                  <div className="flex items-center gap-3 text-xs text-slate-400 mt-1">
-                    <span>Source: {idea.source}</span>
-                    <span>•</span>
-                    <span>ID: {idea.id.slice(0, 8)}...</span>
-                  </div>
-                </div>
-                <button className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 font-semibold">
-                  <span>View Versions</span>
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-              </div>
-            ))}
+      <Panel title="Saved ideas" bodyClassName="p-0">
+        {error ? (
+          <p role="alert" className="notice-error m-5">
+            Could not load your ideas: {error}. Reload to try again.
+          </p>
+        ) : isLoading ? (
+          <p className="p-5 text-sm text-muted">Loading your ideas</p>
+        ) : ideas.length === 0 ? (
+          <div className="px-5 py-12 text-center">
+            <p className="font-semibold">No saved ideas yet</p>
+            <p className="mt-1 text-sm text-muted">
+              Results are not saved until the agents are connected.{' '}
+              <Link to="/validate" className="link">
+                Test an idea
+              </Link>
+            </p>
           </div>
         ) : (
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold text-white text-sm">PostgreSQL Query Anti-Pattern Interceptor</h3>
-              <div className="flex items-center gap-3 text-xs text-slate-400 mt-1">
-                <span>Source: Own idea</span>
-                <span>•</span>
-                <span>2 Versions Evaluated</span>
-              </div>
-            </div>
-            <span className="text-xs px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">
-              VERDICT: GO
-            </span>
-          </div>
+          <ul className="divide-y divide-line">
+            {ideas.map((idea) => (
+              <IdeaRow key={idea.id} idea={idea} />
+            ))}
+          </ul>
         )}
-      </div>
+      </Panel>
+
+      <Comparison />
     </div>
   );
 };
