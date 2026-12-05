@@ -1,8 +1,8 @@
 import json
 import logging
-from datetime import datetime, timezone
+from collections.abc import AsyncGenerator
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, AsyncGenerator
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -59,7 +59,7 @@ async def save_trace_record(db: AsyncSession, record: TraceRecord) -> TraceIndex
         model=record.model,
         cache_hit=record.cache_hit,
         error=record.error,
-        ts=record.ts or datetime.now(timezone.utc),
+        ts=record.ts or datetime.now(UTC),
     )
     db.add(entry)
     await db.commit()

@@ -1,12 +1,13 @@
 import asyncio
-import json
 import logging
 import time
-from typing import Any, Callable, Coroutine
+from collections.abc import Callable, Coroutine
+from typing import Any
+
 import httpx
 
 from src.config import settings
-from src.schemas import Idea, Profile, RunState, StepTrace
+from src.schemas import RunState, StepTrace
 
 logger = logging.getLogger("orchestrator_statemachine")
 
@@ -32,7 +33,7 @@ async def emit_event(run_id: str, event_type: str, data: dict[str, Any]) -> None
 
 
 def subscribe_events(run_id: str) -> asyncio.Queue:
-    q = asyncio.Queue()
+    q: asyncio.Queue = asyncio.Queue()
     EVENT_SUBSCRIBERS.setdefault(run_id, []).append(q)
     return q
 

@@ -35,7 +35,14 @@ jobs:
 
       - name: Run Mypy Type Check
         run: |
-          mypy services/ --ignore-missing-imports
+          # Each service has its own top-level "src" package: check one at a time.
+          fail=0
+          for service in services/*/; do
+            ls "${service}"src/*.py >/dev/null 2>&1 || continue
+            echo "== ${service}"
+            (cd "${service}" && mypy src --ignore-missing-imports --config-file ../../pyproject.toml) || fail=1
+          done
+          exit $fail
 
   unit-tests:
     name: Unit Tests (Verdict & Critic)
@@ -103,7 +110,9 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install pytest pytest-asyncio httpx fastapi uvicorn pydantic pydantic-settings
-          pip install sqlalchemy asyncpg pgvector redis aiosqlite sentence-transformers
+          # CPU build of torch: the default one pulls several GB of CUDA libraries.
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -r services/kb/requirements.txt
 
       - name: Run Retrieval Benchmark Test
         env:
@@ -163,4 +172,5 @@ jobs:
 
       - name: Validate Kubernetes Manifests
         run: |
-          kubectl apply --dry-run=client -f k8s/
+          # kubeconform checks the schemas offline; kubectl needs a live cluster.
+          docker run --rm -v "$PWD/k8s:/k8s:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary /k8s

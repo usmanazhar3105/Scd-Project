@@ -1,5 +1,7 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
+
 from sqlalchemy import (
     Boolean,
     Column,
@@ -9,10 +11,9 @@ from sqlalchemy import (
     String,
     Text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import declarative_base
 
-Base = declarative_base()
+Base: Any = declarative_base()
 
 
 class TraceIndex(Base):
@@ -35,4 +36,4 @@ class TraceIndex(Base):
     model = Column(String(64), nullable=True)
     cache_hit = Column(Boolean, default=False)
     error = Column(Text, nullable=True)
-    ts = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    ts = Column(DateTime(timezone=True), default=lambda: datetime.now(UTC), nullable=False)

@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 import uuid
-from typing import AsyncGenerator
+from collections.abc import AsyncGenerator
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
@@ -15,7 +15,6 @@ from src.schemas import (
     ValidateRequest,
 )
 from src.state_machine import (
-    RUNS,
     emit_event,
     get_run,
     save_run,
@@ -160,7 +159,7 @@ async def stream_run_events(run_id: str):
                     yield f"data: {json.dumps(event)}\n\n"
                     if event.get("type") in ("workflow_completed", "workflow_failed"):
                         break
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     yield ": keepalive\n\n"
         finally:
             unsubscribe_events(run_id, q)

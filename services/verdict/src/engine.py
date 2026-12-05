@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from src.config import settings
-from src.schemas import DimensionScore, Profile, SensitivityResult, VerdictConfig, VerdictResponse
+from src.schemas import (
+    DimensionScore,
+    Profile,
+    SensitivityResult,
+    VerdictConfig,
+    VerdictResponse,
+)
 
 logger = logging.getLogger("verdict_engine")
 
@@ -141,9 +147,13 @@ def _check_gates(
     # 4. Duplicate gate
     competition = score_map.get("competition")
     differentiation = score_map.get("differentiation")
-    if competition is not None and differentiation is not None:
-        if competition < 1.5 and differentiation < 3.0:
-            return "NO-GO:duplicate"
+    if (
+        competition is not None
+        and differentiation is not None
+        and competition < 1.5
+        and differentiation < 3.0
+    ):
+        return "NO-GO:duplicate"
 
     return None
 

@@ -1,13 +1,13 @@
-from datetime import datetime, timedelta, timezone
-from sqlalchemy import func, select
+from datetime import UTC, datetime, timedelta
+
 from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.schemas import DriftResponse
 
 
 async def compute_drift(db: AsyncSession, weeks_back: int = 1) -> DriftResponse:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     this_week_start = now - timedelta(days=7 * weeks_back)
-    last_week_start = this_week_start - timedelta(days=7 * weeks_back)
 
     # In production, query cards table. For agentops standalone / test environments,
     # generate realistic metrics based on trace activity or database content.
