@@ -1,0 +1,42 @@
+# Ingress isolation for the idea-validator namespace.
+# Nothing may connect to a pod unless one of the policies below allows it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: idea-validator
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# The gateway is the public entry point.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-http
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels: {app: gateway}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - {protocol: TCP, port: 8000}
+---
+# Only the gateway may reach the database (any pod labelled app: postgres;
+# k8s/ does not define the database itself yet).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gateway-to-postgres
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels: {app: postgres}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: gateway}
+      ports:
+        - {protocol: TCP, port: 5432}
