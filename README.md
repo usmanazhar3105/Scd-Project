@@ -187,3 +187,4 @@ In GitHub repository settings under **Settings > Branches > Branch protection ru
 - Check **"Do not allow bypassing the above settings"**.
 
 Web UI: dashboard, validate, discover, history and profile pages.
+Web UI: React and Vite app in services/ui.
