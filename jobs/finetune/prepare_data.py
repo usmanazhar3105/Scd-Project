@@ -16,11 +16,8 @@ Prepares training & test datasets for fine-tuning scorer models:
 7. Print stats: total examples, per-dimension counts, score distribution
 """
 
-import argparse
 import json
-import os
 import random
-import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -34,7 +31,7 @@ def load_excluded_idea_ids() -> set[str]:
     """Load idea IDs that must be excluded from fine-tuning (reserved for evaluation)."""
     if EVAL_LABELLED_PATH.exists():
         try:
-            with open(EVAL_LABELLED_PATH, "r", encoding="utf-8") as f:
+            with open(EVAL_LABELLED_PATH, encoding="utf-8") as f:
                 data = json.load(f)
                 return {item["idea_id"] for item in data if "idea_id" in item}
         except Exception as exc:

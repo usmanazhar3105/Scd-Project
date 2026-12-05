@@ -95,7 +95,7 @@ ruff check .
 ruff format --check .
 
 # Run Mypy static type checker
-mypy .
+cd services/gateway && mypy src --config-file ../../pyproject.toml   # one service at a time
 ```
 
 ---
@@ -152,7 +152,7 @@ Branch protection on `main` must require the following 5 jobs to succeed prior t
 1. **`lint-and-type`**:
    - Python 3.12 environment
    - Enforces formatting & linting with `ruff check .`
-   - Static type analysis across all services with `mypy services/`
+   - Static type analysis across all services with `mypy src`, one service at a time
 
 2. **`unit-tests`**:
    - Executes deterministic unit tests for critical decision engines:
@@ -172,7 +172,7 @@ Branch protection on `main` must require the following 5 jobs to succeed prior t
 
 5. **`manifest-validation`**:
    - Validates all Kubernetes deployment configurations using client-side dry-run:
-     - `kubectl apply --dry-run=client -f k8s/`
+     - `kubeconform -strict -summary k8s/` (offline schema check)
 
 ### Branch Protection Configuration
 In GitHub repository settings under **Settings > Branches > Branch protection rules > `main`**:

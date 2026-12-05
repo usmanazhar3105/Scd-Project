@@ -14,7 +14,6 @@ from src.schemas import (
     ChallengeResponse,
     CheckRequest,
     CheckResponse,
-    Claim,
     ClaimResult,
     HealthResponse,
     ReadyResponse,

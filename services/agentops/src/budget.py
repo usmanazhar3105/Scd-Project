@@ -1,6 +1,7 @@
 import logging
-from typing import Optional
+
 from redis.asyncio import Redis
+
 from src.config import settings
 
 logger = logging.getLogger("budget_enforcer")
@@ -22,7 +23,7 @@ class BudgetExceeded(Exception):
 
 
 class BudgetEnforcer:
-    def __init__(self, redis_client: Optional[Redis] = None):
+    def __init__(self, redis_client: Redis | None = None):
         self._redis = redis_client
 
     async def get_redis(self) -> Redis:

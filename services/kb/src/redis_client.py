@@ -1,4 +1,5 @@
 import time
+from typing import cast
 
 import redis.asyncio as aioredis
 
@@ -42,7 +43,7 @@ class RedisCacheManager:
         try:
             client = await self.get_client()
             if client:
-                return await client.get(key)
+                return cast("str | None", await client.get(key))
         except Exception:
             self._connected = False
 

@@ -62,19 +62,9 @@ async def update_profile(
     profile = result.scalar_one_or_none()
 
     if not profile:
+        # Fields the request leaves out take the column defaults.
         profile = Profile(
-            user_id=current_user.id,
-            skills=payload.skills if payload.skills is not None else [],
-            interests=payload.interests if payload.interests is not None else [],
-            hours_per_week=payload.hours_per_week
-            if payload.hours_per_week is not None
-            else 0,
-            weeks_available=payload.weeks_available
-            if payload.weeks_available is not None
-            else 0,
-            team_size=payload.team_size if payload.team_size is not None else 1,
-            compute=payload.compute if payload.compute is not None else profile.compute,
-            goal=payload.goal if payload.goal is not None else profile.goal,
+            user_id=current_user.id, **payload.model_dump(exclude_none=True)
         )
         db.add(profile)
     else:

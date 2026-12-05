@@ -1,10 +1,10 @@
-import asyncio
 import logging
 from typing import Any
+
 import httpx
 
 from src.config import settings
-from src.schemas import Idea, Profile, RunState
+from src.schemas import Idea, RunState
 from src.state_machine import emit_event, execute_step_with_retry, save_run
 
 logger = logging.getLogger("orchestrator_workflows")
@@ -99,7 +99,7 @@ async def run_validate_workflow(state: RunState) -> RunState:
         # Step 4: Call M12 /check on all claims in verdict
         async def call_critic_check():
             claims_to_check = [
-                {"text": state.verdict.get("reason", "The market has strong demand."), "evidence_ids": ["hn-001"]}
+                {"text": (state.verdict or {}).get("reason", "The market has strong demand."), "evidence_ids": ["hn-001"]}
             ]
             try:
                 async with httpx.AsyncClient(timeout=settings.STEP_TIMEOUT_SECONDS) as client:

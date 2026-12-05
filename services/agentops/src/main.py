@@ -1,13 +1,19 @@
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
 from fastapi import Depends, FastAPI, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.budget import BudgetEnforcer, BudgetExceeded
 from src.config import settings
-from src.database import append_trace_to_file, get_db, get_run_traces, init_db, save_trace_record
+from src.database import (
+    append_trace_to_file,
+    get_db,
+    get_run_traces,
+    init_db,
+    save_trace_record,
+)
 from src.drift import compute_drift
 from src.metrics import (
     get_prometheus_metrics,
@@ -117,7 +123,7 @@ async def check_budget_endpoint(req: BudgetCheckRequest):
             limit_tokens=settings.TOKEN_CAP,
         )
     except BudgetExceeded as exc:
-        raise HTTPException(status_code=429, detail=str(exc))
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
 
 @app.get("/metrics")
