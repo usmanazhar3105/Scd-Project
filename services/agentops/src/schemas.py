@@ -1,15 +1,16 @@
 from datetime import datetime
-from typing import Any, Optional
-from pydantic import BaseModel, Field
+from typing import Any
+
+from pydantic import BaseModel
 
 
 class TraceRecord(BaseModel):
     run_id: str
     step_id: str
-    parent_step: Optional[str] = None
+    parent_step: str | None = None
     agent: str
     kind: str = "llm"  # llm, tool, system, human
-    tool: Optional[str] = None
+    tool: str | None = None
     input: Any = None
     output: Any = None
     tokens_in: int = 0
@@ -17,10 +18,10 @@ class TraceRecord(BaseModel):
     cost_usd: float = 0.0
     latency_ms: float = 0.0
     retries: int = 0
-    model: Optional[str] = None
+    model: str | None = None
     cache_hit: bool = False
-    error: Optional[str] = None
-    ts: Optional[datetime] = None
+    error: str | None = None
+    ts: datetime | None = None
 
 
 class TraceCreateResponse(BaseModel):

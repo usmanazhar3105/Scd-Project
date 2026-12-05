@@ -1,6 +1,7 @@
 import sys
 from collections.abc import AsyncGenerator
 from pathlib import Path
+
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.dialects.postgresql import JSONB
@@ -23,7 +24,6 @@ def compile_jsonb_sqlite(type_, compiler, **kw):
 
 from src.database import Base, get_db
 from src.main import app
-import src.models  # Register all models with Base.metadata
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
 

@@ -1,7 +1,10 @@
+import json
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI
 
+from src.config import settings
 from src.engine import compute_verdict
 from src.schemas import (
     DimensionScore,
@@ -11,10 +14,6 @@ from src.schemas import (
     VerdictResponse,
     WhatIfRequest,
 )
-from src.config import settings
-
-import json
-from pathlib import Path
 
 logger = logging.getLogger("verdict_main")
 

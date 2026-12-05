@@ -3,14 +3,15 @@ import sys
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from pgvector.sqlalchemy import Vector
+from sqlalchemy import text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.pool import StaticPool
+
 
 # Compile adapters for sqlite fallback
 @compiles(JSONB, "sqlite")
@@ -59,6 +60,8 @@ EvalSessionLocal = async_sessionmaker(engine, class_=AsyncSession, expire_on_com
 @pytest_asyncio.fixture(autouse=True)
 async def init_tables():
     async with engine.begin() as conn:
+        if engine.dialect.name == "postgresql":
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.create_all)
     yield
     async with engine.begin() as conn:

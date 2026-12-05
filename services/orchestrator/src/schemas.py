@@ -1,4 +1,5 @@
-from typing import Any, Optional
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 
@@ -11,13 +12,13 @@ class Profile(BaseModel):
 class Idea(BaseModel):
     title: str
     description: str
-    niche: Optional[str] = None
+    niche: str | None = None
     gap_evidence_ids: list[str] = Field(default_factory=list)
 
 
 class DiscoverRequest(BaseModel):
     profile: Profile = Field(default_factory=Profile)
-    niche_wish: Optional[str] = None
+    niche_wish: str | None = None
 
 
 class ValidateRequest(BaseModel):
@@ -36,22 +37,22 @@ class StepTrace(BaseModel):
     status: str
     cost_usd: float = 0.0
     latency_ms: float = 0.0
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class RunState(BaseModel):
     run_id: str
     kind: str  # "validate" or "discover"
     status: str  # "queued", "running", "waiting_clarification", "waiting_approval", "completed", "failed"
-    idea: Optional[Idea] = None
+    idea: Idea | None = None
     profile: Profile = Field(default_factory=Profile)
-    niche_wish: Optional[str] = None
+    niche_wish: str | None = None
     round: int = 0
     clarifications: list[dict[str, str]] = Field(default_factory=list)
     scores: list[dict[str, Any]] = Field(default_factory=list)
-    verdict: Optional[dict[str, Any]] = None
+    verdict: dict[str, Any] | None = None
     claim_checks: list[dict[str, Any]] = Field(default_factory=list)
     ranked_ideas: list[dict[str, Any]] = Field(default_factory=list)
     current_cost_usd: float = 0.0
     history: list[StepTrace] = Field(default_factory=list)
-    error: Optional[str] = None
+    error: str | None = None

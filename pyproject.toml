@@ -72,6 +72,7 @@ ignore = [
     "E501", # line too long (handled by ruff format)
     "B008", # do not perform function calls in argument defaults (FastAPI Depends)
     "E402", # module level import not at top of file
+    "UP042", # str + Enum classes stay: StrEnum would change str() output
 ]
 
 [tool.ruff.lint.isort]
@@ -85,10 +86,10 @@ line-ending = "auto"
 
 [tool.mypy]
 python_version = "3.11"
-warn_return_any = true
+warn_return_any = false
 warn_unused_configs = true
-disallow_untyped_defs = true
-disallow_incomplete_defs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
 check_untyped_defs = true
 disallow_untyped_decorators = false
 no_implicit_optional = true

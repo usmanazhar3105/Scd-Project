@@ -15,11 +15,9 @@ Runs the end-to-end evaluation benchmark:
 8. Compares to eval/baseline.json — fails (exit 1) if agreement drops > 10%
 """
 
-import argparse
 import json
-import os
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -98,7 +96,7 @@ def simulate_or_call_system(sample: dict) -> dict[str, Any]:
 
 def compute_confusion_matrix(eval_pairs: list[tuple[str, str]]) -> dict[str, dict[str, int]]:
     matrix: dict[str, dict[str, int]] = {
-        hv: {sv: 0 for sv in VERDICT_CATEGORIES} for hv in VERDICT_CATEGORIES
+        hv: dict.fromkeys(VERDICT_CATEGORIES, 0) for hv in VERDICT_CATEGORIES
     }
     for human_v, sys_v in eval_pairs:
         h_norm = human_v if human_v in VERDICT_CATEGORIES else "NO-GO"
@@ -134,7 +132,7 @@ def main() -> None:
         print(f"Error: {LABELLED_SET_PATH} not found!", file=sys.stderr)
         sys.exit(1)
 
-    with open(LABELLED_SET_PATH, "r", encoding="utf-8") as f:
+    with open(LABELLED_SET_PATH, encoding="utf-8") as f:
         labelled_data = json.load(f)
 
     print(f"Loaded {len(labelled_data)} ground-truth labelled evaluation ideas.")
@@ -214,11 +212,11 @@ def main() -> None:
 
     # Save to eval/results/run_{timestamp}.json
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    ts = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     results_path = RESULTS_DIR / f"run_{ts}.json"
 
     result_payload = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "total_samples": total_samples,
         "raw_agreement": round(raw_agreement, 4),
         "critical_error_count": critical_errors,
@@ -236,7 +234,7 @@ def main() -> None:
 
     # Baseline comparison
     if BASELINE_PATH.exists():
-        with open(BASELINE_PATH, "r", encoding="utf-8") as f:
+        with open(BASELINE_PATH, encoding="utf-8") as f:
             baseline = json.load(f)
         base_agreement = baseline.get("overall_agreement", 0.85)
         allowed_drop = 0.10 * base_agreement

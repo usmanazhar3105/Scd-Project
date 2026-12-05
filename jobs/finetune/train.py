@@ -9,9 +9,7 @@ Fine-tunes a scoring model using LoRA with HuggingFace PEFT and TRL.
 """
 
 import json
-import os
-import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Paths
@@ -41,7 +39,7 @@ def load_dataset_lines(filepath: Path) -> list[dict]:
     if not filepath.exists():
         raise FileNotFoundError(f"Dataset file missing: {filepath}. Run prepare_data.py first.")
     records = []
-    with open(filepath, "r", encoding="utf-8") as f:
+    with open(filepath, encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if line:
@@ -66,10 +64,10 @@ def run_training() -> None:
     # Check if GPU and required heavy libraries are available; if not, run mock training pass
     has_heavy_libs = False
     try:
-        import torch
-        from peft import LoraConfig, get_peft_model
-        from transformers import AutoModelForCausalLM, AutoTokenizer, TrainingArguments
-        from trl import SFTTrainer
+        import torch  # noqa: F401
+        from peft import LoraConfig, get_peft_model  # noqa: F401
+        from transformers import AutoModelForCausalLM, AutoTokenizer, TrainingArguments  # noqa: F401
+        from trl import SFTTrainer  # noqa: F401
         has_heavy_libs = True
         print("HuggingFace transformers + PEFT + TRL detected.")
     except ImportError as e:
@@ -92,7 +90,7 @@ def run_training() -> None:
                 "epoch": epoch,
                 "train_loss": train_loss,
                 "eval_loss": val_loss,
-                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "timestamp": datetime.now(UTC).isoformat(),
             })
 
     # Save mock adapter metadata
@@ -108,7 +106,7 @@ def run_training() -> None:
 
     # Save training log
     log_payload = {
-        "training_completed_at": datetime.now(timezone.utc).isoformat(),
+        "training_completed_at": datetime.now(UTC).isoformat(),
         "config": CONFIG,
         "train_samples": len(train_data),
         "test_samples": len(test_data),
