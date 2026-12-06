@@ -101,7 +101,7 @@ jobs:
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$HOME/.kube/config:/kube/config:ro" -e KUBECONFIG=/kube/config \
             -e REG_USER="${{ github.actor }}" -e REG_PASS="wrong-token-on-purpose" \
-            -e GOOD_REG_PASS="${{ secrets.GITHUB_TOKEN }}" \
+            -e GOOD_REG_PASS="${{ secrets.GITHUB_TOKEN }}"             -e GIT_TOKEN="${{ secrets.GITHUB_TOKEN }}" \
             -e REPO_URL="https://github.com/${{ github.repository }}.git" \
             -e REPO_BRANCH="${{ github.ref_name }}" \
             idea-validator-jenkins

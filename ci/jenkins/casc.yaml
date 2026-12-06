@@ -16,6 +16,12 @@ credentials:
               description: "Registry login"
               username: "${REG_USER}"
               password: "${REG_PASS}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: github-checkout
+              description: "Read access to the repository"
+              username: "x-access-token"
+              password: "${GIT_TOKEN}"
 jobs:
   - script: |
       pipelineJob('idea-validator') {
@@ -24,7 +30,10 @@ jobs:
           cpsScm {
             scm {
               git {
-                remote { url("${REPO_URL}") }
+                remote {
+                  url("${REPO_URL}")
+                  credentials('github-checkout')
+                }
                 branch("*/${REPO_BRANCH}")
               }
             }
