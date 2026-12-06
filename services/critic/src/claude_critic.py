@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from src.config import settings
+from src.llm_compat import make_client
 
 logger = logging.getLogger("critic_claude")
 
@@ -58,13 +59,7 @@ class ClaudeCritic:
         self.api_key = settings.ANTHROPIC_API_KEY
         self.model = settings.CLAUDE_MODEL
         self._client: Any = None
-        if self.api_key:
-            try:
-                import anthropic
-                self._client = anthropic.AsyncAnthropic(api_key=self.api_key)
-                logger.info("Anthropic client initialized for critic.")
-            except Exception as exc:
-                logger.warning("Could not initialize Anthropic client: %s", exc)
+        self._client = make_client()
 
     async def _invoke(self, system: str, user: str) -> str:
         if self._client is not None:

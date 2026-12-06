@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 
 from src.config import settings
+from src.llm_compat import make_client
 from src.schemas import ModelScoreOutput
 
 logger = logging.getLogger("scorer_backends")
@@ -79,11 +80,7 @@ async def call_finetuned(system: str, user: str) -> Reply:
 
 
 async def call_hosted(system: str, user: str) -> Reply:
-    import anthropic
-
-    client = anthropic.AsyncAnthropic(
-        api_key=settings.ANTHROPIC_API_KEY, timeout=settings.MODEL_TIMEOUT_SECONDS
-    )
+    client = make_client(settings.MODEL_TIMEOUT_SECONDS)
     response = await client.messages.create(
         model=settings.CLAUDE_MODEL,
         max_tokens=1024,
@@ -102,7 +99,7 @@ def configured_backends() -> list[Backend]:
     backends = []
     if settings.SCORER_MODEL_URL:
         backends.append(Backend(settings.SCORER_MODEL_NAME, call_finetuned))
-    if settings.ANTHROPIC_API_KEY:
+    if make_client() is not None:
         backends.append(
             Backend(
                 settings.CLAUDE_MODEL,

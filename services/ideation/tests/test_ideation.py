@@ -281,4 +281,4 @@ async def test_no_model_is_an_error_not_a_stock_answer(async_client: AsyncClient
     res = await async_client.post("/generate", json={"profile": {"skills": []}})
 
     assert res.status_code == 503
-    assert "ANTHROPIC_API_KEY" in res.json()["detail"]
+    assert "API_KEY" in res.json()["detail"]

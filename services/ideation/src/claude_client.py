@@ -6,6 +6,7 @@ from typing import Any
 
 from src.config import settings
 from src.errors import ModelUnavailable
+from src.llm_compat import make_client
 
 logger = logging.getLogger("claude_client")
 
@@ -32,14 +33,7 @@ class ClaudeClient:
         self.api_key = settings.ANTHROPIC_API_KEY
         self.model = settings.CLAUDE_MODEL
         self._client: Any = None
-        if self.api_key:
-            try:
-                import anthropic
-                self._client = anthropic.AsyncAnthropic(api_key=self.api_key)
-                logger.info(f"Initialized Anthropic client for model {self.model}")
-            except Exception as exc:
-                logger.warning(f"Could not initialize Anthropic client: {exc}")
-                self._client = None
+        self._client = make_client()
 
     async def call_claude(
         self,
@@ -51,7 +45,7 @@ class ClaudeClient:
         Returns: (raw_response_text, latency_seconds, cost_usd)
         """
         if self._client is None:
-            raise ModelUnavailable("No language model is configured. Set ANTHROPIC_API_KEY.")
+            raise ModelUnavailable("No language model is configured. Set LLM_API_KEY (with LLM_BASE_URL) or ANTHROPIC_API_KEY.")
 
         start_time = time.perf_counter()
         try:
