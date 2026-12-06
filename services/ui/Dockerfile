@@ -12,8 +12,15 @@ RUN npm ci --silent
 COPY . .
 RUN npm run build
 
-FROM nginx:alpine-slim
+FROM nginxinc/nginx-unprivileged:1.27-alpine-slim
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
-EXPOSE 80
+# Writes config.js from API_URL each time the container starts.
+# config.js is rewritten at start, so the nginx user (101) must own the web root.
+USER root
+COPY write-config.sh /docker-entrypoint.d/40-write-config.sh
+RUN sed -i 's/\r$//' /docker-entrypoint.d/40-write-config.sh && chmod +x /docker-entrypoint.d/40-write-config.sh
+RUN chown -R 101:101 /usr/share/nginx/html
+USER 101
+EXPOSE 8080
 CMD ["nginx", "-g", "daemon off;"]

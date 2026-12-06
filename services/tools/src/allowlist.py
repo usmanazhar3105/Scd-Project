@@ -1,12 +1,14 @@
 import urllib.parse
 
 ALLOWED_DOMAINS = [
-    "hackernews",
     "news.ycombinator.com",
     "hacker-news.firebaseio.com",
+    "hn.algolia.com",
     "github.com",
     "reddit.com",
     "producthunt.com",
+    "api.stackexchange.com",
+    "dev.to",
 ]
 
 
@@ -19,18 +21,13 @@ def extract_domain(url: str) -> str:
 
 def is_domain_allowed(url: str) -> bool:
     """
-    Check if the target URL's domain belongs to the allow-list:
-    (hackernews, github.com, reddit.com, producthunt.com and their canonical subdomains).
+    A URL is allowed when its host is a listed domain or a subdomain of one.
     """
     hostname = extract_domain(url)
     if not hostname:
         return False
 
     for allowed in ALLOWED_DOMAINS:
-        if (
-            hostname == allowed
-            or hostname.endswith("." + allowed)
-            or allowed in hostname
-        ):
+        if hostname == allowed or hostname.endswith("." + allowed):
             return True
     return False

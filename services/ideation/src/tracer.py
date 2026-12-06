@@ -1,4 +1,5 @@
 import logging
+import uuid
 from datetime import UTC, datetime
 
 import httpx
@@ -43,23 +44,23 @@ class AgentTracer:
 
         payload = {
             "run_id": run_id,
-            "agent_name": agent_name,
-            "cost": cost,
-            "latency": latency,
-            "status": status,
-            "input_summary": record.input_summary,
-            "output_summary": record.output_summary,
-            "timestamp": record.timestamp.isoformat(),
+            "step_id": uuid.uuid4().hex,
+            "agent": agent_name,
+            "input": record.input_summary,
+            "output": record.output_summary,
+            "cost_usd": cost,
+            "latency_ms": round(latency * 1000, 1),
+            "error": None if status == "completed" else status,
+            "ts": record.timestamp.isoformat(),
         }
 
-        # Dispatch async HTTP post to M13
+        # A trace that cannot be sent must not stop the run, but it must be visible.
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                res = await client.post(f"{self.agentops_url}/traces", json=payload)
-                if res.status_code in (200, 201):
-                    logger.debug(f"Dispatched trace for {agent_name} to M13 (run_id: {run_id})")
+                res = await client.post(f"{self.agentops_url}/trace", json=payload)
+                res.raise_for_status()
         except Exception as exc:
-            logger.debug(f"Could not reach M13 AgentOps at {self.agentops_url}: {exc}")
+            logger.warning(f"Could not send a trace to {self.agentops_url}: {exc}")
 
         return record
 

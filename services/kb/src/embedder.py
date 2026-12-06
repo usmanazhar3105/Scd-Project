@@ -1,5 +1,6 @@
 import hashlib
 import math
+import re
 
 import httpx
 
@@ -7,13 +8,14 @@ from src.config import settings
 
 
 def _generate_deterministic_vector(text: str, dimensions: int = 1536) -> list[float]:
-    """Generate normalized unit vector from SHA-256 hash for tests and offline usage."""
-    vector: list[float] = []
-    text_bytes = text.encode("utf-8")
-    for i in range(dimensions):
-        h = hashlib.sha256(text_bytes + str(i).encode("utf-8")).digest()
-        val = (int.from_bytes(h[:4], "little") / 0xFFFFFFFF) * 2.0 - 1.0
-        vector.append(val)
+    """
+    Offline embedding: hash each word into one dimension. Texts that share words
+    get similar vectors. jobs/ingestion/src/embedder.py must do the same.
+    """
+    vector = [0.0] * dimensions
+    for word in re.findall(r"\w+", text.lower()) or [text]:
+        digest = hashlib.sha256(word.encode("utf-8")).digest()
+        vector[int.from_bytes(digest[:4], "little") % dimensions] += 1.0 if digest[4] % 2 else -1.0
 
     norm = math.sqrt(sum(x * x for x in vector)) or 1.0
     return [round(x / norm, 6) for x in vector]

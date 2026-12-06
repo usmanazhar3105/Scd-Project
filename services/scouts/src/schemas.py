@@ -31,6 +31,7 @@ class ScoutTriggerRequest(BaseModel):
         ..., description="Scout name to trigger ('hackernews', 'github', 'reddit')"
     )
     limit: int = Field(default=10, ge=1, le=50, description="Max items to fetch")
+    query: str = Field(default="", max_length=200, description="Search words. Empty means the newest items")
     background: bool = Field(
         default=False, description="Whether to run extraction as a background task"
     )

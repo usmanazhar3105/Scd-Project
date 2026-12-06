@@ -23,6 +23,7 @@ def compile_jsonb_sqlite(type_, compiler, **kw):
     return "JSON"
 
 from src.database import Base, get_db
+from src.limiter import limiter
 from src.main import app
 
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
@@ -57,6 +58,7 @@ async def async_client() -> AsyncGenerator[AsyncClient, None]:
         await conn.run_sync(Base.metadata.create_all)
 
     app.dependency_overrides[get_db] = override_get_db
+    limiter.reset()  # tests share one client address
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
         yield client

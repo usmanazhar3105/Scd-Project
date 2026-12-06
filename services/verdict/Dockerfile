@@ -15,6 +15,7 @@ RUN useradd -m app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY src/ ./src/
+ENV WEIGHTS_PATH=/app/config/weights.json
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]

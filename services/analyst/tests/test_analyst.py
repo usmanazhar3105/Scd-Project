@@ -24,6 +24,7 @@ from conftest import TestingSessionLocal
 
 from src.models import Card, CardChunk, Niche
 from src.scheduler import scheduler, start_scheduler, stop_scheduler
+from src.trends_engine import monthly_series
 
 
 # ==============================================================================
@@ -359,3 +360,38 @@ async def test_scheduler_lifecycle():
     import asyncio
     await asyncio.sleep(0.02)
     assert not scheduler.running
+
+
+# ==============================================================================
+# On-demand analysis
+# ==============================================================================
+def test_monthly_series_keeps_empty_months_and_the_last_year():
+    assert monthly_series({"2026-01": 2, "2026-04": 1}) == [2, 0, 0, 1]
+    assert monthly_series({"2019-01": 9, "2026-02": 1}) == [0] * 11 + [1]
+
+
+@pytest.mark.asyncio
+async def test_gaps_clusters_first_when_no_job_has_run(async_client: AsyncClient):
+    async with TestingSessionLocal() as session:
+        for i in range(3):
+            session.add(
+                Card(
+                    id=uuid.uuid4(),
+                    name=f"Report {i}",
+                    one_liner="A complaint",
+                    problem="The build is slow and broken.",
+                    customer="Developers",
+                    niche_tags=["devtools"],
+                    stage="idea",
+                    source="hackernews",
+                    url=f"https://example.org/{i}",
+                    published_at=datetime(2026, 1, 15, tzinfo=UTC),
+                    text="The build is slow and broken.",
+                )
+            )
+        await session.commit()
+
+    res = await async_client.get("/gaps")
+
+    assert res.status_code == 200
+    assert res.json()["total_gaps"] >= 1

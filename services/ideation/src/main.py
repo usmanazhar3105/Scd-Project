@@ -1,10 +1,12 @@
 import logging
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from src.config import settings
 from src.debate_engine import debate_engine
+from src.errors import ModelUnavailable, UpstreamError
 from src.schemas import (
     GenerateRequest,
     GenerateResponse,
@@ -28,6 +30,16 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(ModelUnavailable)
+async def model_unavailable(_: Request, exc: ModelUnavailable) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.exception_handler(UpstreamError)
+async def upstream_error(_: Request, exc: UpstreamError) -> JSONResponse:
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Probes"])

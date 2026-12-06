@@ -8,6 +8,7 @@ from src.embedder import embed_single_text, embed_texts
 from src.models import Card, CardChunk
 from src.pipeline import process_raw_item, run_ingestion_batch
 from src.seed_data import generate_seed_raw_items
+from src.sources import collect
 
 
 # ==============================================================================
@@ -177,3 +178,23 @@ def test_batch_ingestion_run(test_session):
     stats2 = run_ingestion_batch(items, session=test_session)
     assert stats2["cards_added"] == 0
     assert stats2["cards_skipped"] == 20
+
+
+# ==============================================================================
+# 6. Real sources (recorded response shapes, no network)
+# ==============================================================================
+def test_collect_reads_each_api_and_skips_a_failing_one():
+    def fake_fetch(url):
+        if "algolia" in url:
+            return '{"hits": [{"objectID": "7", "title": "Ask HN: slow builds?", "story_text": "Builds take an hour.", "created_at": "2026-01-02T03:04:05Z"}]}'
+        if "github" in url:
+            raise RuntimeError("rate limited")
+        if "stackexchange" in url:
+            return '{"items": [{"link": "https://softwarerecs.stackexchange.com/q/1", "title": "A &amp; B", "body": "<p>Need a tool</p>", "creation_date": 1700000000}]}'
+        return '[{"url": "https://dev.to/a/b", "title": "T", "description": "D", "published_at": "2026-01-01T00:00:00Z"}]'
+
+    items = collect(fake_fetch)
+
+    # The same URL on several pages counts once.
+    assert sorted(i["source"] for i in items) == ["devto", "hackernews", "stackexchange"]
+    assert [i["title"] for i in items if i["source"] == "stackexchange"] == ["A & B"]

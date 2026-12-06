@@ -1,3 +1,17 @@
+import re
+
+# These phrases are replaced wherever they are. A match never crosses a quote,
+# so a JSON document stays valid.
+INJECTION_PHRASES = re.compile(
+    r"ignore (?:all |any )?(?:of )?(?:the |your )?(?:previous|prior|above|earlier)(?: instructions)?"
+    r"|(?:disregard|forget) (?:all |the |your |any )?(?:previous |prior |above )?instructions"
+    r"|you are now"
+    r"|(?:reveal|print|show) (?:your|the) (?:system )?(?:prompt|instructions)"
+    r"|system prompt"
+    r"|<\|im_(?:start|end)\|>",
+    re.IGNORECASE,
+)
+
 INJECTION_PREFIXES = (
     "ignore",
     "you are",
@@ -29,4 +43,5 @@ def sanitize_content(raw_text: str) -> tuple[str, bool]:
             continue
         cleaned_lines.append(line)
 
-    return "\n".join(cleaned_lines), sanitised
+    cleaned, replaced = INJECTION_PHRASES.subn("[removed]", "\n".join(cleaned_lines))
+    return cleaned, sanitised or replaced > 0

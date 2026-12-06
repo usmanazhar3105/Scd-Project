@@ -1,0 +1,5 @@
+# One namespace for the whole system.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: idea-validator

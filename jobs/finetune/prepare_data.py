@@ -1,176 +1,98 @@
-"""
-jobs/finetune/prepare_data.py
+"""Build the scorer dataset from real scoring requests.
 
-Prepares training & test datasets for fine-tuning scorer models:
-1. Queries Postgres for all dimension_scores with evidence_ids (or loads local mock for offline use)
-2. Fetches evidence cards from KB
-3. Formats each as a training example (JSONL):
-   {"messages": [
-     {"role": "system", "content": "Score idea on {dimension} using rubric {rubric_version}. Reply JSON only."},
-     {"role": "user", "content": "IDEA: {idea_text}\\nEVIDENCE: {evidence_quotes}"},
-     {"role": "assistant", "content": "{score_json}"}
-   ]}
-4. Split by idea_id (not row): 80% train, 20% test
-5. Never include ideas in eval/labelled_set.json
-6. Save to jobs/finetune/data/train.jsonl and test.jsonl
-7. Print stats: total examples, per-dimension counts, score distribution
+1. Draft. Start the system with the hosted model and SCORER_CAPTURE_PATH set on the scorer.
+   Each valid scoring call is then stored with its exact prompt and a draft label.
+       python prepare_data.py draft --ideas 60
+2. Check at least 60 lines by hand. Fix the label in the "assistant" message and set
+   "checked": true. Do this yourself: these lines are the test set.
+3. Split by idea.
+       python prepare_data.py split
 """
 
+import argparse
+import hashlib
 import json
 import random
-from collections import Counter, defaultdict
+import urllib.request
 from pathlib import Path
 
-# Paths
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = Path(__file__).resolve().parent / "data"
-EVAL_LABELLED_PATH = REPO_ROOT / "eval" / "labelled_set.json"
+CAPTURE_PATH = DATA_DIR / "draft.jsonl"
+SNAPSHOT_PATH = ROOT / "jobs" / "ingestion" / "data" / "snapshot.jsonl"
+LABELLED_SET_PATH = ROOT / "eval" / "labelled_set.json"
 
 
-def load_excluded_idea_ids() -> set[str]:
-    """Load idea IDs that must be excluded from fine-tuning (reserved for evaluation)."""
-    if EVAL_LABELLED_PATH.exists():
+def idea_of(example: dict) -> str:
+    """The idea section of the user prompt (see build_user_prompt in the scorer)."""
+    user = next(m["content"] for m in example["messages"] if m["role"] == "user")
+    return user.split("\n\nFEATURES:")[0].removeprefix("IDEA:\n").strip()
+
+
+def split(examples: list[dict], reserved_titles: list[str], seed: int = 42):
+    """Split by idea. Test holds only hand-checked lines. Evaluation ideas are left out."""
+    by_idea: dict[str, list[dict]] = {}
+    for example in examples:
+        text = idea_of(example)
+        if any(title.lower() in text.lower() for title in reserved_titles):
+            continue
+        by_idea.setdefault(hashlib.sha1(text.encode()).hexdigest(), []).append(example)
+
+    checked = [k for k, rows in by_idea.items() if any(r.get("checked") for r in rows)]
+    random.Random(seed).shuffle(checked)
+    # About a fifth of all ideas, taken from those that have checked lines.
+    test_ideas = set(checked[: max(1, round(len(by_idea) * 0.2))] if checked else [])
+
+    test = [r for k in test_ideas for r in by_idea[k] if r.get("checked")]
+    train = [r for k, rows in by_idea.items() if k not in test_ideas for r in rows]
+    return train, test
+
+
+def draft(ideas: int, validators_url: str) -> None:
+    items = [json.loads(line) for line in SNAPSHOT_PATH.read_text(encoding="utf-8").splitlines()]
+    random.Random(7).shuffle(items)
+    for number, item in enumerate(items[:ideas], 1):
+        body = {
+            "idea": {"title": item["title"][:255], "description": item["raw_text"][:600] or item["title"]},
+            "profile": {"skills": ["python"], "hours_per_week": 15, "goal": "startup"},
+            "run_id": f"draft-{number}",
+        }
+        request = urllib.request.Request(
+            f"{validators_url}/score-idea",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
         try:
-            with open(EVAL_LABELLED_PATH, encoding="utf-8") as f:
-                data = json.load(f)
-                return {item["idea_id"] for item in data if "idea_id" in item}
-        except Exception as exc:
-            print(f"Warning: Could not read {EVAL_LABELLED_PATH}: {exc}")
-    return set()
+            with urllib.request.urlopen(request, timeout=300):
+                print(f"{number}/{ideas} scored")
+        except OSError as exc:
+            print(f"{number}/{ideas} failed: {exc}")
 
 
-def generate_synthetic_scored_records(n_ideas: int = 100) -> list[dict]:
-    """Generate representative scoring examples across all 6 dimensions."""
-    dimensions = ["demand_pain", "competition", "feasibility", "risk", "differentiation", "learning"]
-    records = []
-
-    idea_templates = [
-        ("AI code reviewer for GitHub PRs", "Developers waste 4 hours daily waiting on code reviews in enterprise teams."),
-        ("Postgres zero-downtime schema migrator", "Database migration locks take down production apps during peak traffic."),
-        ("Micro-SaaS billing dashboard for Stripe", "Founders struggle to calculate net churn and cohort retention metrics."),
-        ("Local-first markdown knowledge base", "Obsidian and Notion are too heavy; users demand lightweight offline sync."),
-        ("Automated Kubernetes pod rightsizer", "Cloud spend leaks 30% on oversized container reservations."),
-    ]
-
-    for i in range(1, n_ideas + 1):
-        idea_id = f"idea-{i:04d}"
-        tpl_idx = (i - 1) % len(idea_templates)
-        title, prob = idea_templates[tpl_idx]
-        idea_text = f"Title: {title}\nProblem: {prob}"
-
-        # Each idea has multiple dimension scores
-        for dim in dimensions:
-            score = round(random.uniform(1.0, 5.0), 1)
-            confidence = round(random.uniform(0.7, 0.98), 2)
-            evidence_ids = [f"card-hn-{i*10 + 1}", f"card-gh-{i*10 + 2}"]
-            evidence_quotes = f"[{evidence_ids[0]}]: Frequent customer complaints about this exact friction.\n[{evidence_ids[1]}]: Existing repositories have 1.2k stars but unmaintained."
-
-            records.append({
-                "idea_id": idea_id,
-                "dimension": dim,
-                "rubric_version": "1.0.0",
-                "idea_text": idea_text,
-                "evidence_quotes": evidence_quotes,
-                "evidence_ids": evidence_ids,
-                "score": score,
-                "confidence": confidence,
-                "reason": f"Evaluated {dim} based on 2 verified customer and ecosystem evidence cards.",
-            })
-
-    return records
-
-
-def format_example(record: dict) -> dict:
-    dim = record["dimension"]
-    version = record.get("rubric_version", "1.0.0")
-    idea_text = record["idea_text"]
-    evidence_quotes = record["evidence_quotes"]
-
-    assistant_json = json.dumps({
-        "score": record["score"],
-        "confidence": record["confidence"],
-        "evidence_ids": record["evidence_ids"],
-        "reason": record["reason"],
-    })
-
-    return {
-        "messages": [
-            {
-                "role": "system",
-                "content": f"Score idea on {dim} using rubric {version}. Reply JSON only.",
-            },
-            {
-                "role": "user",
-                "content": f"IDEA: {idea_text}\nEVIDENCE: {evidence_quotes}",
-            },
-            {
-                "role": "assistant",
-                "content": assistant_json,
-            },
-        ]
-    }
-
-
-def prepare_dataset(split_ratio: float = 0.8, seed: int = 42) -> None:
-    random.seed(seed)
-    DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-    excluded_ids = load_excluded_idea_ids()
-    print(f"Excluded {len(excluded_ids)} ideas reserved in eval/labelled_set.json: {excluded_ids}")
-
-    # Fetch/generate records
-    all_records = generate_synthetic_scored_records(n_ideas=60)
-    filtered = [r for r in all_records if r["idea_id"] not in excluded_ids]
-
-    # Group by idea_id to prevent data leakage across splits
-    by_idea: dict[str, list[dict]] = defaultdict(list)
-    for r in filtered:
-        by_idea[r["idea_id"]].append(r)
-
-    idea_keys = list(by_idea.keys())
-    random.shuffle(idea_keys)
-
-    split_idx = int(len(idea_keys) * split_ratio)
-    train_ideas = set(idea_keys[:split_idx])
-    test_ideas = set(idea_keys[split_idx:])
-
-    train_records = [r for idea in train_ideas for r in by_idea[idea]]
-    test_records = [r for idea in test_ideas for r in by_idea[idea]]
-
-    # Write JSONL files
-    train_path = DATA_DIR / "train.jsonl"
-    test_path = DATA_DIR / "test.jsonl"
-
-    with open(train_path, "w", encoding="utf-8") as f:
-        for r in train_records:
-            f.write(json.dumps(format_example(r)) + "\n")
-
-    with open(test_path, "w", encoding="utf-8") as f:
-        for r in test_records:
-            f.write(json.dumps(format_example(r)) + "\n")
-
-    # Stats
-    total = len(train_records) + len(test_records)
-    dim_counts = Counter(r["dimension"] for r in (train_records + test_records))
-    score_bins = Counter(int(r["score"]) for r in (train_records + test_records))
-
-    print("\n" + "=" * 50)
-    print("  DATA PREPARATION SUMMARY")
-    print("=" * 50)
-    print(f"Total ideas: {len(idea_keys)} (Train: {len(train_ideas)}, Test: {len(test_ideas)})")
-    print(f"Total examples: {total} (Train: {len(train_records)}, Test: {len(test_records)})")
-    print(f"Saved train set to: {train_path}")
-    print(f"Saved test set to:  {test_path}\n")
-
-    print("Per-Dimension Counts:")
-    for dim, count in sorted(dim_counts.items()):
-        print(f"  - {dim:16s}: {count}")
-
-    print("\nScore Distribution (binned):")
-    for score_bin, count in sorted(score_bins.items()):
-        print(f"  - Score {score_bin}.x: {count} ({count/total*100:.1f}%)")
-    print("=" * 50 + "\n")
+def write_split() -> None:
+    examples = [json.loads(line) for line in CAPTURE_PATH.read_text(encoding="utf-8").splitlines() if line]
+    reserved = [s["idea"]["title"] for s in json.loads(LABELLED_SET_PATH.read_text(encoding="utf-8"))]
+    train, test = split(examples, reserved)
+    for name, rows in (("train", train), ("test", test)):
+        (DATA_DIR / f"{name}.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
+        )
+    total = len(train) + len(test)
+    checked = sum(bool(r.get("checked")) for r in examples)
+    print(f"train {len(train)}, test {len(test)}, hand-checked {checked}")
+    if total < 300:
+        print(f"WARNING: {total} examples. The requirement is at least 300.")
+    if checked < 60:
+        print(f"WARNING: {checked} hand-checked. The requirement is at least 60.")
 
 
 if __name__ == "__main__":
-    prepare_dataset()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("command", choices=["draft", "split"])
+    parser.add_argument("--ideas", type=int, default=60)
+    parser.add_argument("--validators-url", default="http://localhost:8006")
+    args = parser.parse_args()
+    if args.command == "draft":
+        draft(args.ideas, args.validators_url)
+    else:
+        write_split()

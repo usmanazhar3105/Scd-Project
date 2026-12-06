@@ -45,8 +45,28 @@ jobs:
           exit $fail
 
   unit-tests:
-    name: Unit Tests (Verdict & Critic)
+    name: Unit Tests
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each service has its own top-level "src" package, so each one is tested alone.
+        path:
+          - services/agentops
+          - services/analyst
+          - services/critic
+          - services/gateway
+          - services/ideation
+          - services/kb
+          - services/orchestrator
+          - services/scorer
+          - services/scouts
+          - services/tools
+          - services/validators
+          - services/verdict
+          - jobs/ingestion
+          - jobs/evaluation
+          - jobs/finetune
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -55,19 +75,41 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
 
       - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install pytest pytest-asyncio httpx fastapi uvicorn pydantic pydantic-settings pyyaml
+          pip install pytest pytest-asyncio
+          # CPU build of torch: the default one pulls several GB of CUDA libraries.
+          if [ "${{ matrix.path }}" = "services/kb" ]; then
+            pip install torch --index-url https://download.pytorch.org/whl/cpu
+          fi
+          # The finetune requirements are for the GPU machine. Its tests need none of them.
+          if [ "${{ matrix.path }}" != "jobs/finetune" ] && [ -f "${{ matrix.path }}/requirements.txt" ]; then
+            pip install -r "${{ matrix.path }}/requirements.txt"
+          fi
 
-      - name: Run Verdict Unit Tests
-        run: |
-          pytest services/verdict -q
+      - name: Run tests
+        working-directory: ${{ matrix.path }}
+        run: python -m pytest . -q
 
-      - name: Run Critic Unit Tests
-        run: |
-          pytest services/critic -q
+  ui-tests:
+    name: UI Component Tests & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: services/ui/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
 
   retrieval-gate:
     name: Retrieval Quality Gate (Recall@5 >= 0.60)
@@ -141,6 +183,7 @@ jobs:
           - verdict
           - critic
           - agentops
+          - ingestion
 
     steps:
       - name: Checkout code
@@ -151,10 +194,12 @@ jobs:
 
       - name: Build Docker image
         run: |
-          docker build -t ${{ matrix.service }}:${{ github.sha }} ./services/${{ matrix.service }}
+          dir=services/${{ matrix.service }}
+          [ -d "$dir" ] || dir=jobs/${{ matrix.service }}
+          docker build -t ${{ matrix.service }}:${{ github.sha }} "$dir"
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@master
+        uses: aquasecurity/trivy-action@0.28.0
         with:
           image-ref: '${{ matrix.service }}:${{ github.sha }}'
           format: 'table'
@@ -172,5 +217,7 @@ jobs:
 
       - name: Validate Kubernetes Manifests
         run: |
-          # kubeconform checks the schemas offline; kubectl needs a live cluster.
-          docker run --rm -v "$PWD/k8s:/k8s:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary /k8s
+          # kubeconform checks the schemas offline. The rendered kustomization is what gets deployed.
+          check="docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary"
+          kubectl kustomize . | $check -
+          cat k8s/eval-job.yaml k8s/secret.example.yaml | $check -

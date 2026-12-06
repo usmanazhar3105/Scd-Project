@@ -1,5 +1,7 @@
 import json
+import logging
 from datetime import UTC, datetime
+from urllib.parse import quote_plus
 
 from src.schemas import RawItem
 from src.scouts.base import BaseScout
@@ -14,11 +16,12 @@ class GitHubScout(BaseScout):
     name, description, stars, language, and topics.
     """
 
-    async def run(self, limit: int = 10) -> list[RawItem]:
+    async def run(self, limit: int = 10, query: str = "") -> list[RawItem]:
         items: list[RawItem] = []
 
         # Target GitHub REST Search API for high-star active repositories
-        search_url = f"https://api.github.com/search/repositories?q=stars:>50&sort=stars&order=desc&per_page={limit}"
+        terms = quote_plus(query) if query else "stars:>50"
+        search_url = f"https://api.github.com/search/repositories?q={terms}&sort=stars&order=desc&per_page={limit}"
 
         try:
             fetch_res = await call_m5_fetch(search_url)
@@ -54,7 +57,7 @@ class GitHubScout(BaseScout):
                         fetched_at=fetch_res.get("fetched_at", now_iso),
                     )
                 )
-        except Exception:
-            pass
+        except Exception as exc:
+            logging.getLogger("scout_github").warning("GitHub search failed: %s", exc)
 
         return items

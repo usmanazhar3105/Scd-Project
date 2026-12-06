@@ -1,6 +1,8 @@
 import uuid
+from unittest.mock import AsyncMock, patch
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 
 from src.schemas.enums import IdeaSourceEnum
@@ -203,146 +205,246 @@ async def test_list_ideas_authenticated(async_client: AsyncClient):
     assert ideas[0]["source"] == "own"
 
 
-@pytest.mark.asyncio
-async def test_get_idea_versions(async_client: AsyncClient):
-    from src.models.idea import Idea, IdeaVersion
-    from src.models.user import User
-    from tests.conftest import TestingSessionLocal
-
-    idea_id = uuid.uuid4()
-    user_id = uuid.uuid4()
-
-    async with TestingSessionLocal() as session:
-        user = User(id=user_id, email="versions_test@example.com", hash="pwdhash")
-        idea = Idea(
-            id=idea_id,
-            user_id=user_id,
-            title="Versioned Idea",
-            source=IdeaSourceEnum.generated,
-        )
-        v1 = IdeaVersion(
-            id=uuid.uuid4(), idea_id=idea_id, version=1, text="Initial draft of idea"
-        )
-        v2 = IdeaVersion(
-            id=uuid.uuid4(),
-            idea_id=idea_id,
-            version=2,
-            text="Refined problem statement",
-        )
-        session.add_all([user, idea, v1, v2])
-        await session.commit()
-
-    res = await async_client.get(f"/ideas/{idea_id}/versions")
-    assert res.status_code == 200
-    versions = res.json()
-    assert len(versions) == 2
-    assert versions[0]["version"] == 1
-    assert versions[0]["text"] == "Initial draft of idea"
-    assert versions[1]["version"] == 2
+async def register(client: AsyncClient, email: str) -> dict:
+    res = await client.post("/auth/register", json={"email": email, "password": "password123"})
+    return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
-@pytest.mark.asyncio
-async def test_get_idea_versions_not_found(async_client: AsyncClient):
-    random_id = uuid.uuid4()
-    res = await async_client.get(f"/ideas/{random_id}/versions")
-    assert res.status_code == 404
-    assert f"Idea with id {random_id} not found" in res.json()["detail"]
+async def with_profile(client: AsyncClient, email: str) -> dict:
+    headers = await register(client, email)
+    await client.put("/profile", json={"hours_per_week": 15, "weeks_available": 12}, headers=headers)
+    return headers
+
+
+def verdict_card(verdict="NO-GO", score=44.0):
+    return {
+        "verdict": verdict,
+        "score": score,
+        "confidence": 0.7,
+        "stability": "STABLE",
+        "gates": {"evidence": "pass"},
+        "weights": {"demand_pain": 25},
+        "scores": [{"dimension": "demand_pain", "score": 2.0}],
+    }
+
+
+class FakeOrchestrator:
+    """Answers like the orchestrator and records what the gateway sent."""
+
+    def __init__(self):
+        self.calls = []
+        self.runs = {}
+        self.weights = "w1"
+
+    def finish(self, run_id, verdict="NO-GO", version=1, score=44.0, **extra):
+        self.runs[run_id] = {
+            "run_id": run_id,
+            "status": "completed",
+            "version": version,
+            "idea": {"title": "T", "description": "Text of the idea"},
+            "verdict": verdict_card(verdict, score),
+            "scores": [
+                {"dimension": "demand_pain", "score": 2.0, "confidence": 0.5, "evidence_ids": ["c#c0"]},
+                {"dimension": "risk", "score": None, "confidence": None},
+            ],
+            **extra,
+        }
+
+    async def call(self, method, path, payload=None, timeout=120.0):
+        self.calls.append((method, path, payload))
+        if path == "/versions":
+            return {"rubrics": "r1", "weights": self.weights}
+        if path == "/validate":
+            run_id = f"val-{len(self.runs) + 1}"
+            self.runs[run_id] = {"run_id": run_id, "status": "queued", "version": payload["version"]}
+            return {"run_id": run_id, "status": "queued"}
+        if path == "/discover":
+            self.runs["disc-1"] = {"run_id": "disc-1", "status": "queued"}
+            return {"run_id": "disc-1", "status": "queued"}
+        if path.endswith("/approve"):
+            return {"status": "resumed", "approved": payload["approved"]}
+        if path.endswith("/answer"):
+            return {"status": "resumed"}
+        if path.endswith("/challenge"):
+            run_id = path.split("/")[2]
+            self.finish(run_id, "NO-GO", version=2, score=40.0)
+            return {"outcome": {"upheld": True, "version": 2}, "run": self.runs[run_id]}
+        if path.endswith("/whatif"):
+            if payload["changes"]:
+                return {"preview": verdict_card("PIVOT", 60.0)}
+            self.runs["val-new"] = {"run_id": "val-new", "status": "queued"}
+            return {"run_id": "val-new", "version": 2}
+        run_id = path.split("/")[2]
+        if run_id not in self.runs:
+            raise HTTPException(404, "not found")
+        return self.runs[run_id]
+
+
+@pytest.fixture
+def orchestrator():
+    fake = FakeOrchestrator()
+    with (
+        patch("src.services.orchestrator.call", fake.call),
+        patch("src.services.orchestrator.record_cache_hit", AsyncMock()) as hits,
+    ):
+        fake.hits = hits
+        yield fake
+
+
+IDEA = {"title": "Index guard", "description": "Find slow joins before release."}
 
 
 # ==============================================================================
-# 4. Runs Endpoints: POST /runs/{id}/answer
+# 4. Runs: auth, ownership, persistence and the verdict cache
 # ==============================================================================
 @pytest.mark.asyncio
-async def test_submit_clarifying_answer(async_client: AsyncClient):
-    payload = {
-        "answer": "Our target audience is early-stage B2B SaaS founders.",
-        "question": "What is the primary customer profile?",
-        "metadata": {"stage": "pre-seed"},
+@pytest.mark.parametrize(
+    "method,path",
+    [
+        ("post", "/validate"),
+        ("post", "/discover"),
+        ("get", "/runs/x"),
+        ("get", "/runs/x/events"),
+        ("post", "/runs/x/answer"),
+        ("post", "/runs/x/approve"),
+        ("get", f"/ideas/{uuid.uuid4()}/versions"),
+        ("post", f"/ideas/{uuid.uuid4()}/challenge"),
+        ("post", f"/ideas/{uuid.uuid4()}/whatif"),
+        ("get", "/compare"),
+        ("get", "/metrics"),
+    ],
+)
+async def test_routes_require_a_token(async_client: AsyncClient, method, path):
+    response = await async_client.request(method, path, json={"answer": "a", "approved": True})
+    assert response.status_code in (401, 422)
+    assert "access_token" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_validate_needs_a_filled_profile(async_client: AsyncClient, orchestrator):
+    headers = await register(async_client, "noprofile@startup.io")
+    res = await async_client.post("/validate", json=IDEA, headers=headers)
+    assert res.status_code == 400
+    assert not [c for c in orchestrator.calls if c[1] == "/validate"]
+
+
+@pytest.mark.asyncio
+async def test_validate_stores_the_verdict_and_caches_it(async_client: AsyncClient, orchestrator):
+    headers = await with_profile(async_client, "cache@startup.io")
+    first = (await async_client.post("/validate", json=IDEA, headers=headers)).json()
+    assert first["cache_hit"] is False
+
+    orchestrator.finish(first["run_id"])
+    for _ in range(2):  # reading twice must not store twice
+        run = (await async_client.get(f"/runs/{first['run_id']}", headers=headers)).json()
+    assert run["status"] == "completed" and run["idea_id"] == first["idea_id"]
+
+    versions = (await async_client.get(f"/ideas/{first['idea_id']}/versions", headers=headers)).json()
+    assert len(versions) == 1
+    assert versions[0]["verdict"]["verdict"] == "NO-GO"
+    ideas = (await async_client.get("/ideas", headers=headers)).json()
+    assert ideas[0]["latest"]["verdict"] == "NO-GO"
+
+    again = (await async_client.post("/validate", json=IDEA, headers=headers)).json()
+    assert again["cache_hit"] is True and again["run_id"] == first["run_id"]
+    orchestrator.hits.assert_awaited_once()
+
+    orchestrator.weights = "w2"  # new weights: the old verdict is not reused
+    changed = (await async_client.post("/validate", json=IDEA, headers=headers)).json()
+    assert changed["cache_hit"] is False
+
+
+@pytest.mark.asyncio
+async def test_another_user_cannot_see_or_act(async_client: AsyncClient, orchestrator):
+    owner = await with_profile(async_client, "owner@startup.io")
+    other = await with_profile(async_client, "other@startup.io")
+    started = (await async_client.post("/validate", json=IDEA, headers=owner)).json()
+    run_id, idea_id = started["run_id"], started["idea_id"]
+    orchestrator.finish(run_id)
+
+    for method, path, body in [
+        ("get", f"/runs/{run_id}", None),
+        ("get", f"/runs/{run_id}/events", None),
+        ("post", f"/runs/{run_id}/answer", {"answer": "a"}),
+        ("post", f"/runs/{run_id}/approve", {"approved": True}),
+        ("get", f"/ideas/{idea_id}/versions", None),
+        ("post", f"/ideas/{idea_id}/challenge", {"dimension": "risk"}),
+        ("post", f"/ideas/{idea_id}/whatif", {"changes": {"risk": 5}}),
+        ("post", "/validate", {"idea_id": idea_id}),
+    ]:
+        res = await async_client.request(method, path, json=body, headers=other)
+        assert res.status_code == 404, path
+    assert (await async_client.get("/ideas", headers=other)).json() == []
+
+
+@pytest.mark.asyncio
+async def test_answer_and_approve_reach_the_orchestrator(async_client: AsyncClient, orchestrator):
+    headers = await with_profile(async_client, "answer@startup.io")
+    run_id = (await async_client.post("/validate", json=IDEA, headers=headers)).json()["run_id"]
+
+    res = await async_client.post(
+        f"/runs/{run_id}/answer", json={"answer": "For DBAs", "question": "Who?"}, headers=headers
+    )
+    assert res.status_code == 200 and res.json()["status"] == "recorded"
+
+    orchestrator.runs[run_id] = {"status": "waiting_approval", "approval": {"action": "deep_search"}}
+    res = await async_client.post(f"/runs/{run_id}/approve", json={"approved": False}, headers=headers)
+    assert res.json()["approved"] is False
+    assert ("POST", f"/runs/{run_id}/approve", {"approved": False}) in orchestrator.calls
+
+
+@pytest.mark.asyncio
+async def test_challenge_whatif_and_compare(async_client: AsyncClient, orchestrator):
+    headers = await with_profile(async_client, "versions@startup.io")
+    ids = []
+    for title in ("One", "Two"):
+        started = (
+            await async_client.post("/validate", json=IDEA | {"title": title}, headers=headers)
+        ).json()
+        orchestrator.finish(started["run_id"])
+        await async_client.get(f"/runs/{started['run_id']}", headers=headers)
+        ids.append(started["idea_id"])
+
+    challenged = await async_client.post(
+        f"/ideas/{ids[0]}/challenge", json={"dimension": "demand_pain"}, headers=headers
+    )
+    assert challenged.json()["outcome"]["upheld"] is True
+    versions = (await async_client.get(f"/ideas/{ids[0]}/versions", headers=headers)).json()
+    assert [v["version"] for v in versions] == [1, 2]
+
+    preview = await async_client.post(
+        f"/ideas/{ids[0]}/whatif", json={"changes": {"risk": 5}}, headers=headers
+    )
+    assert preview.json()["preview"]["verdict"] == "PIVOT"
+    applied = await async_client.post(
+        f"/ideas/{ids[0]}/whatif", json={"revision": "Only students"}, headers=headers
+    )
+    assert applied.json()["run_id"] == "val-new"
+
+    compared = await async_client.get("/compare", params={"ids": ids}, headers=headers)
+    assert [row["title"] for row in compared.json()["ideas"]] == ["One", "Two"]
+    assert compared.json()["ideas"][0]["score"] == 40.0
+
+
+@pytest.mark.asyncio
+async def test_discovered_ideas_get_an_owner(async_client: AsyncClient, orchestrator):
+    headers = await with_profile(async_client, "discover@startup.io")
+    run_id = (await async_client.post("/discover", json={}, headers=headers)).json()["run_id"]
+    orchestrator.finish("disc-1-1", "GO", score=80.0)
+    orchestrator.runs[run_id] = {
+        "status": "completed",
+        "ranked_ideas": [{"run_id": "disc-1-1", "idea": {"title": "Found idea"}, "verdict": "GO"}],
     }
-    res = await async_client.post("/runs/run_test_123/answer", json=payload)
-    assert res.status_code == 200
-    data = res.json()
-    assert data["status"] == "recorded"
-    assert data["run_id"] == "run_test_123"
-    assert data["answer"] == payload["answer"]
-    assert data["question"] == payload["question"]
-    assert "recorded_at" in data
+    run = (await async_client.get(f"/runs/{run_id}", headers=headers)).json()
+    idea_id = run["ranked_ideas"][0]["idea_id"]
+    ideas = (await async_client.get("/ideas", headers=headers)).json()
+    assert [(i["id"], i["source"], i["latest"]["verdict"]) for i in ideas] == [
+        (idea_id, "generated", "GO")
+    ]
 
 
-@pytest.mark.asyncio
-async def test_submit_clarifying_answer_with_idea_conversation(
-    async_client: AsyncClient,
-):
-    from src.models.idea import Idea
-    from src.models.user import User
-    from tests.conftest import TestingSessionLocal
+def test_production_refuses_the_default_secret():
+    from src.config import Settings
 
-    user_id = uuid.uuid4()
-    idea_id = uuid.uuid4()
-
-    async with TestingSessionLocal() as session:
-        user = User(id=user_id, email="conv_test@example.com", hash="pwd")
-        idea = Idea(
-            id=idea_id,
-            user_id=user_id,
-            title="Conversation Idea",
-            source=IdeaSourceEnum.own,
-        )
-        session.add_all([user, idea])
-        await session.commit()
-
-    payload = {
-        "answer": "We will charge $49/month per seat.",
-        "question": "What is the monetization model?",
-    }
-    res = await async_client.post(f"/runs/{idea_id}/answer", json=payload)
-    assert res.status_code == 200
-    data = res.json()
-    assert data["status"] == "recorded"
-    assert data["run_id"] == str(idea_id)
-
-
-@pytest.mark.asyncio
-async def test_submit_clarifying_answer_validation_error(async_client: AsyncClient):
-    # Empty answer should be rejected
-    res = await async_client.post("/runs/run_empty/answer", json={"answer": ""})
-    assert res.status_code == 422
-
-
-# ==============================================================================
-# 5. Approvals Endpoints: POST /approve
-# ==============================================================================
-@pytest.mark.asyncio
-async def test_store_approval_approved(async_client: AsyncClient):
-    payload = {
-        "run_id": "run_987654",
-        "action": "execute_external_reddit_scraping",
-        "decision": "APPROVED",
-    }
-    res = await async_client.post("/approve", json=payload)
-    assert res.status_code == 201
-    data = res.json()
-    assert "id" in data
-    assert data["run_id"] == "run_987654"
-    assert data["action"] == "execute_external_reddit_scraping"
-    assert data["decision"] == "APPROVED"
-
-
-@pytest.mark.asyncio
-async def test_store_approval_declined(async_client: AsyncClient):
-    payload = {
-        "run_id": "run_112233",
-        "action": "launch_paid_ad_campaign_survey",
-        "decision": "REJECTED",
-    }
-    res = await async_client.post("/approve", json=payload)
-    assert res.status_code == 201
-    data = res.json()
-    assert data["decision"] == "REJECTED"
-
-
-@pytest.mark.asyncio
-async def test_store_approval_validation_error(async_client: AsyncClient):
-    # Missing required 'action' and 'decision'
-    res = await async_client.post("/approve", json={"run_id": "incomplete_run"})
-    assert res.status_code == 422
+    with pytest.raises(ValueError):
+        Settings(APP_ENV="production", SECRET_KEY="")

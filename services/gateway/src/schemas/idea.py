@@ -18,6 +18,8 @@ class IdeaCreate(IdeaBase):
 class IdeaResponse(IdeaBase):
     id: uuid.UUID
     user_id: uuid.UUID
+    # The newest verdict, for the history list.
+    latest: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -37,5 +39,7 @@ class IdeaVersionResponse(IdeaVersionBase):
     id: uuid.UUID
     idea_id: uuid.UUID
     created_at: datetime
+    run_id: str | None = None
+    verdict: dict | None = None
 
     model_config = ConfigDict(from_attributes=True)

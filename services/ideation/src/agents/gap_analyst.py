@@ -1,7 +1,7 @@
 import logging
 import time
 
-from src.kb_client import kb_client
+from src.kb_client import evidence_id, kb_client
 from src.schemas import IdeaItem
 from src.tracer import tracer
 
@@ -27,26 +27,16 @@ class GapAnalystAgent:
 
         for idea in ideas:
             # Search KB for complaints and missing features
-            query = f"{idea.title} {idea.description} complaints missing features pain"
-            retrieved_ids = await kb_client.search_complaints(query=query, niche=idea.niche)
+            query = f"{idea.title} {idea.description}"
+            found = await kb_client.search_complaints(query=query, niche=idea.niche)
 
-            # Add retrieved card IDs to idea.evidence_ids (ensuring uniqueness)
-            existing_set = set(idea.evidence_ids) | set(idea.gap_evidence_ids)
-            new_ids: list[str] = []
-            for cid in retrieved_ids:
-                if cid not in existing_set:
-                    new_ids.append(cid)
-                    existing_set.add(cid)
-
-            # If no new IDs retrieved, supply contextual card IDs from gap_evidence_ids
-            if not new_ids and idea.gap_evidence_ids:
-                new_ids = list(idea.gap_evidence_ids[:2])
-
+            known = set(idea.evidence_ids) | set(idea.gap_evidence_ids)
+            new_ids = [i for i in dict.fromkeys(map(evidence_id, found)) if i not in known]
             idea.evidence_ids.extend(new_ids)
             total_evidence_added += len(new_ids)
 
         latency = round(time.perf_counter() - start_time, 3)
-        cost = 0.0005  # Search overhead cost
+        cost = 0.0  # Search only, no model call
 
         # Trace agent call to M13
         await tracer.trace(

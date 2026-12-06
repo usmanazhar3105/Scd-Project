@@ -1,9 +1,15 @@
 import argparse
+import json
 import logging
+from pathlib import Path
 
+import httpx
+
+from src.config import settings
 from src.database import init_db
 from src.pipeline import drain_redis_queue, run_ingestion_batch
 from src.seed_data import generate_seed_raw_items
+from src.sources import collect
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
@@ -17,8 +23,15 @@ def main() -> None:
         "--seed",
         type=int,
         default=0,
-        help="Generate and ingest N synthetic raw items across hackernews, github, reddit (e.g. --seed 1500)",
+        help="Ingest N synthetic items. For tests only: these are not real evidence",
     )
+    parser.add_argument(
+        "--collect",
+        action="store_true",
+        help="Fetch real items from the official APIs through the tool layer",
+    )
+    parser.add_argument("--snapshot", help="Write the items of this run to a JSON-lines file")
+    parser.add_argument("--from-snapshot", help="Read items from a JSON-lines file")
     parser.add_argument(
         "--queue-limit",
         type=int,
@@ -51,24 +64,35 @@ def main() -> None:
         items_to_process.extend(queue_items)
         logger.info(f"Retrieved {len(queue_items)} items from Redis queue.")
 
-    # 2. Seed generator (if requested or queue is empty and target is 1500)
-    if args.seed > 0:
-        logger.info(
-            f"Generating {args.seed} seed items across HackerNews, GitHub, and Reddit..."
-        )
-        seed_items = generate_seed_raw_items(count=args.seed)
-        items_to_process.extend(seed_items)
+    # 2. A saved snapshot, so that a run can be repeated
+    if args.from_snapshot:
+        lines = Path(args.from_snapshot).read_text(encoding="utf-8").splitlines()
+        items_to_process.extend(json.loads(line) for line in lines if line.strip())
 
-    # Default fallback: if no items found in queue and no seed passed, seed 1500 items to satisfy target
-    if not items_to_process:
-        logger.info(
-            "No items in Redis queue. Auto-generating 1500 seed cards across 3 sources to satisfy target..."
-        )
-        items_to_process = generate_seed_raw_items(count=1500)
+    # 3. Real items from official APIs. This is also the default when nothing else gave items.
+    if args.collect or not (items_to_process or args.seed):
+        items_to_process.extend(collect())
+        logger.info(f"Have {len(items_to_process)} items after collection.")
+
+    if args.snapshot:
+        text = "".join(json.dumps(item, ensure_ascii=False) + "\n" for item in items_to_process)
+        Path(args.snapshot).write_text(text, encoding="utf-8")
+
+    # 4. Synthetic items, only on request
+    if args.seed > 0:
+        logger.warning(f"Adding {args.seed} SYNTHETIC items. Do not use them as evidence.")
+        items_to_process.extend(generate_seed_raw_items(count=args.seed))
 
     logger.info(f"Starting ingestion pipeline for {len(items_to_process)} raw items...")
     results = run_ingestion_batch(items_to_process)
     logger.info(f"Ingestion finished successfully: {results}")
+
+    try:
+        report = httpx.post(f"{settings.AGENTOPS_URL}/drift", json={}, timeout=30.0)
+        report.raise_for_status()
+        logger.info(f"Drift report: {report.text}")
+    except httpx.HTTPError as exc:
+        logger.warning(f"No drift report: {exc}")
 
 
 if __name__ == "__main__":

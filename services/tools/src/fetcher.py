@@ -1,16 +1,44 @@
 import json
 from datetime import UTC, datetime
+from urllib.parse import urljoin
 
 import httpx
 from fastapi import HTTPException, status
 
 from src.allowlist import extract_domain, is_domain_allowed
+from src.auth import auth_headers
 from src.config import settings
 from src.rate_limiter import enforce_domain_rate_limit, is_in_backoff, trigger_backoff
 from src.redis_client import redis_manager
 from src.robots import is_url_allowed_by_robots
 from src.sanitizer import sanitize_content
 from src.schemas import FetchResponse
+
+
+async def _get_following_redirects(url: str) -> httpx.Response:
+    """Follow redirects by hand, so each new address passes the same checks."""
+    current = url
+    async with httpx.AsyncClient(
+        timeout=settings.REQUEST_TIMEOUT_SECONDS, follow_redirects=False
+    ) as client:
+        for _ in range(settings.MAX_REDIRECTS + 1):
+            host = extract_domain(current)
+            headers = {"User-Agent": settings.USER_AGENT} | await auth_headers(host)
+            response = await client.get(current, headers=headers)
+            location = response.headers.get("location")
+            if not (300 <= response.status_code < 400 and location):
+                return response
+            current = urljoin(current, location)
+            if not current.startswith(("http://", "https://")) or not is_domain_allowed(current):
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN, f"Redirect to '{current}' is not in the allowed list."
+                )
+            if not await is_url_allowed_by_robots(current):
+                raise HTTPException(
+                    status.HTTP_403_FORBIDDEN, f"Redirect to '{current}' is disallowed by robots.txt."
+                )
+            await enforce_domain_rate_limit(extract_domain(current))
+    raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Too many redirects for '{url}'.")
 
 
 async def fetch_url(url: str) -> FetchResponse:
@@ -57,12 +85,10 @@ async def fetch_url(url: str) -> FetchResponse:
     await enforce_domain_rate_limit(domain)
 
     # 6. Execute HTTP Request
-    headers = {"User-Agent": settings.USER_AGENT}
     try:
-        async with httpx.AsyncClient(
-            timeout=settings.REQUEST_TIMEOUT_SECONDS, follow_redirects=True
-        ) as client:
-            response = await client.get(url, headers=headers)
+        response = await _get_following_redirects(url)
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,

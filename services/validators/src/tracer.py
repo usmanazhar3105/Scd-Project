@@ -8,6 +8,8 @@ from src.config import settings
 
 logger = logging.getLogger("validators_tracer")
 
+MAX_FIELD = 500
+
 
 class AgentTracer:
     def __init__(self) -> None:
@@ -17,34 +19,41 @@ class AgentTracer:
     async def trace(
         self,
         run_id: str,
-        agent_name: str,
+        agent: str,
+        kind: str,
+        tool: str,
         input_summary: str,
         output_summary: str,
-        latency: float,
-        cost: float,
-        status: str = "completed",
+        latency_ms: float,
+        cost_usd: float = 0.0,
+        model: str | None = None,
+        error: str | None = None,
     ) -> dict[str, Any]:
-        """Record and dispatch scorer trace to M13 AgentOps."""
-        trace_record = {
+        """Write one trace record to M13 AgentOps."""
+        record = {
             "run_id": run_id,
-            "agent_name": agent_name,
-            "input_summary": input_summary[:300],
-            "output_summary": output_summary[:300],
-            "latency": latency,
-            "cost": cost,
-            "status": status,
-            "timestamp": datetime.now(UTC).isoformat(),
+            "step_id": f"{agent}:{tool}",
+            "parent_step": "step_validators",
+            "agent": agent,
+            "kind": kind,
+            "tool": tool,
+            "input": input_summary[:MAX_FIELD],
+            "output": output_summary[:MAX_FIELD],
+            "latency_ms": round(latency_ms, 1),
+            "cost_usd": cost_usd,
+            "model": model,
+            "error": error,
+            "ts": datetime.now(UTC).isoformat(),
         }
-
-        self.in_memory_traces.append(trace_record)
+        self.in_memory_traces.append(record)
+        del self.in_memory_traces[:-1000]
 
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                await client.post(f"{self.agentops_url}/traces", json=trace_record)
+                await client.post(f"{self.agentops_url}/trace", json=record)
         except Exception as exc:
-            logger.debug(f"Could not forward trace to M13 at {self.agentops_url}: {exc}")
-
-        return trace_record
+            logger.warning("Could not send trace to M13: %s", exc)
+        return record
 
 
 tracer = AgentTracer()

@@ -254,3 +254,31 @@ async def test_generate_with_auto_gap_fetch(async_client: AsyncClient):
     assert data["status"] == "completed"
     assert len(data["ideas"]) >= 1
     assert len(data["traces"]) >= 3
+
+
+# ==============================================================================
+# 6. Nothing is invented
+# ==============================================================================
+@pytest.mark.asyncio
+async def test_unknown_citations_drop_the_idea(monkeypatch):
+    async def cites_unknown(*_args, **_kwargs):
+        return '[{"title": "T", "description": "D", "gap_evidence_ids": ["made-up-1", "made-up-2"]}]', 0.0, 0.0
+
+    monkeypatch.setattr("src.claude_client.claude_client.call_claude", cites_unknown)
+    gaps = [GapInput(niche="x", gap_description="y", supporting_card_ids=["a", "b"])]
+    profile = ProfileInput(skills=["python"])
+
+    assert await ideator_agent.propose_ideas("r", gaps, profile) == []
+
+
+@pytest.mark.asyncio
+async def test_no_model_is_an_error_not_a_stock_answer(async_client: AsyncClient, monkeypatch):
+    from src.claude_client import ClaudeClient, claude_client
+
+    monkeypatch.setattr(claude_client, "call_claude", ClaudeClient.call_claude.__get__(claude_client))
+    monkeypatch.setattr(claude_client, "_client", None)
+
+    res = await async_client.post("/generate", json={"profile": {"skills": []}})
+
+    assert res.status_code == 503
+    assert "API_KEY" in res.json()["detail"]

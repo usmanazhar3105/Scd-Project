@@ -15,6 +15,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 # Copy source code
 COPY src ./src
+RUN useradd -m -u 1000 app
+USER app
 
 # Entrypoint default command: drain queue and process up to 1500 items
 ENTRYPOINT ["python", "-m", "src.main"]

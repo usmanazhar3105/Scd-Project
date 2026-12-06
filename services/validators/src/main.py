@@ -3,10 +3,10 @@ import logging
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import FastAPI, HTTPException
 
 from src.config import settings
+from src.kb_client import KBError
 from src.schemas import (
     HealthResponse,
     ReadyResponse,
@@ -17,78 +17,61 @@ from src.scorers.competition import competition_scorer
 from src.scorers.demand_pain import demand_pain_scorer
 from src.scorers.feasibility import feasibility_scorer
 from src.scorers.risk import risk_scorer
+from src.scoring_client import scoring_client
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("validators_service")
 
 app = FastAPI(
     title="IdeaValidator Validators Service",
-    version="1.0.0",
-    description="Multi-agent parallel validation service executing 4 parallel scorer agents (demand_pain, competition, feasibility, risk) with M13 tracing.",
+    version="2.0.0",
+    description="Four scorer agents run in parallel and score six dimensions.",
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+AGENTS = (demand_pain_scorer, competition_scorer, feasibility_scorer, risk_scorer)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Probes"])
 async def health() -> HealthResponse:
     """Liveness probe."""
-    return HealthResponse(
-        status="ok",
-        service="validators",
-    )
+    return HealthResponse(status="ok", service="validators")
 
 
 @app.get("/ready", response_model=ReadyResponse, tags=["Probes"])
 async def ready() -> ReadyResponse:
-    """Readiness probe checking upstream service connections and available rubrics."""
+    """Readiness probe with the rubric versions in use."""
     rubrics_path = Path(settings.RUBRICS_DIR)
-    available_rubrics = (
-        [f.stem for f in rubrics_path.glob("*.yaml")]
-        if rubrics_path.exists()
-        else []
-    )
+    available = sorted(f.stem for f in rubrics_path.glob("*.yaml"))
     return ReadyResponse(
-        status="ready",
+        status="ready" if available else "degraded",
         kb_service=settings.KB_SERVICE_URL,
         scorer_service=settings.SCORER_SERVICE_URL,
         agentops_service=settings.AGENTOPS_URL,
-        rubrics_available=available_rubrics,
+        rubrics_available=available,
+        rubric_versions={d: scoring_client.rubric_version(d) for d in available},
     )
 
 
 @app.post("/score-idea", response_model=ScoreIdeaResponse, tags=["Validation"])
 async def score_idea(request: ScoreIdeaRequest) -> ScoreIdeaResponse:
     """
-    Score a project idea across 4 dimensions in parallel via asyncio.gather:
-    - demand_pain: searches for problem complaints, counts sources and platforms
-    - competition: searches for existing products in same niche
-    - feasibility: takes student hours/skills, estimates build effort
-    - risk: searches for legal/privacy/platform-dependency mentions
-
-    Returns 4 dimension_scores. If no evidence_ids returned, score=null (abstains).
-    Every scorer invocation is traced to M13 AgentOps.
+    Run the four agents in parallel. They score six dimensions.
+    An agent with no evidence abstains (score null).
     """
-    run_id = f"run_val_{uuid.uuid4().hex[:12]}"
-    logger.info(
-        f"Evaluating idea '{request.idea.title}' across 4 dimensions (Run ID: {run_id})..."
-    )
+    run_id = request.run_id or f"run_val_{uuid.uuid4().hex[:12]}"
+    try:
+        results = await asyncio.gather(
+            *(agent.run(request.idea, request.profile, run_id) for agent in AGENTS)
+        )
+    except KBError as exc:
+        # An outage must not look like "no evidence".
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    # Execute all 4 scorer agents in parallel using asyncio.gather
-    scores = await asyncio.gather(
-        demand_pain_scorer.score(request.idea, request.profile, run_id),
-        competition_scorer.score(request.idea, request.profile, run_id),
-        feasibility_scorer.score(request.idea, request.profile, run_id),
-        risk_scorer.score(request.idea, request.profile, run_id),
-    )
-
+    evidence = {item.evidence_id: item for _, items, _, _ in results for item in items}
     return ScoreIdeaResponse(
         run_id=run_id,
-        scores=list(scores),
+        scores=[score for scores, _, _, _ in results for score in scores],
+        evidence=list(evidence.values()),
+        cost_usd=round(sum(cost for _, _, cost, _ in results), 6),
+        fallbacks=sum(count for _, _, _, count in results),
     )

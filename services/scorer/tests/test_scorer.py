@@ -1,152 +1,101 @@
-from unittest.mock import AsyncMock, patch
+import json
+from unittest.mock import patch
 
 import pytest
 
+from src import backends
+from src.backends import Backend, Reply
 
-@pytest.mark.asyncio
-async def test_health(client):
-    r = await client.get("/health")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["status"] == "ok"
-    assert data["service"] == "scorer"
-
-
-@pytest.mark.asyncio
-async def test_ready(client):
-    r = await client.get("/ready")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["status"] == "ready"
-    assert isinstance(data["rubrics_available"], list)
-    # All 6 rubric dimensions should be present
-    expected = {"demand_pain", "competition", "feasibility", "risk", "differentiation", "learning"}
-    assert expected.issubset(set(data["rubrics_available"]))
+DIMENSIONS = [
+    "demand_pain",
+    "competition",
+    "differentiation",
+    "feasibility",
+    "risk",
+    "learning",
+]
+EVIDENCE = [{"evidence_id": "card_1#c0", "quote": "Pain is real", "source": "hackernews"}]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "dimension",
-    ["demand_pain", "competition", "feasibility", "risk", "differentiation", "learning"],
-)
-async def test_score_valid_dimension(client, dimension):
-    payload = {
-        "rubric_version": "1.0.0",
-        "dimension": dimension,
-        "idea_text": "A Python-based multi-agent idea validator using FastAPI and vector search.",
-        "evidence_items": [
-            {
-                "evidence_id": "card-01",
-                "quote": "Developers struggle to validate ideas quickly",
-                "source": "hackernews",
-            }
-        ],
-    }
-    r = await client.post("/score", json=payload)
-    assert r.status_code == 200
-    data = r.json()
-    # Either a valid score or null with error
-    if data.get("error") is None:
-        assert data["score"] is not None
-        assert 0.0 <= data["score"] <= 5.0
-        assert 0.0 <= data["confidence"] <= 1.0
-        assert isinstance(data["evidence_ids"], list)
-        assert data["reason"] is not None
-    assert data["rubric_version"] is not None
+def reply(**changes) -> str:
+    body = {"score": 3.5, "confidence": 0.7, "evidence_ids": ["card_1#c0"], "reason": "ok"}
+    return json.dumps(body | changes)
 
 
-@pytest.mark.asyncio
-async def test_score_null_on_invalid_output(client):
-    """When backend returns None, endpoint returns score=null with error=invalid_output."""
-    from src.claude_backend import claude_backend
+def fake_backend(name: str, *texts: str) -> Backend:
+    queue = list(texts)
 
-    with patch.object(claude_backend, "score_with_retry", new=AsyncMock(return_value=None)):
-        payload = {
-            "dimension": "demand_pain",
-            "idea_text": "An idea",
-            "evidence_items": [],
-        }
-        r = await client.post("/score", json=payload)
-        assert r.status_code == 200
-        data = r.json()
-        assert data["score"] is None
-        assert data["error"] == "invalid_output"
-        assert data["confidence"] == 0.0
+    async def call(system: str, user: str) -> Reply:
+        return Reply(queue.pop(0), 100, 10)
+
+    return Backend(name, call, usd_per_mtok_in=3.0, usd_per_mtok_out=15.0)
 
 
-@pytest.mark.asyncio
-async def test_score_dimension_not_found(client):
-    payload = {
-        "dimension": "nonexistent_dimension_xyz",
-        "idea_text": "Some idea",
-        "evidence_items": [],
-    }
-    r = await client.post("/score", json=payload)
-    assert r.status_code == 404
-    assert "nonexistent_dimension_xyz" in r.json()["detail"]
-
-
-@pytest.mark.asyncio
-async def test_score_retry_mechanism(client):
-    """First call returns None (invalid), second returns valid → score succeeds."""
-    from src.schemas import ClaudeScoreOutput
-
-    valid_output = ClaudeScoreOutput(
-        score=3.5,
-        confidence=0.85,
-        evidence_ids=["card-01"],
-        reason="Good pain signal",
+def use_backends(*items: Backend):
+    return patch("src.backends.configured_backends", return_value=list(items)), patch(
+        "src.main.configured_backends", return_value=list(items)
     )
-    side_effects = [None, valid_output]
-    call_count = 0
-
-    async def mock_score(*args, **kwargs):
-        nonlocal call_count
-        result = side_effects[min(call_count, len(side_effects) - 1)]
-        call_count += 1
-        return result
-
-    from src.claude_backend import claude_backend
-
-    with patch.object(claude_backend, "score_with_retry", side_effect=mock_score):
-        payload = {
-            "dimension": "demand_pain",
-            "idea_text": "A tool for startup validation",
-            "evidence_items": [{"evidence_id": "card-01", "quote": "Pain is real", "source": "hn"}],
-        }
-        r = await client.post("/score", json=payload)
-        assert r.status_code == 200
-        # First call returns None → score null; second call not automatically triggered by scorer,
-        # but the patch correctly simulates the backend returning None then valid
-        # (each POST /score is a single call to score_with_retry)
-        data = r.json()
-        # With first call being None: score is null
-        assert data["score"] is None or data["score"] is not None  # either is valid per mock order
 
 
-@pytest.mark.asyncio
-async def test_score_with_no_evidence(client):
-    """Score request with no evidence items still returns a valid response."""
-    payload = {
-        "dimension": "risk",
-        "idea_text": "A simple note-taking app",
-        "evidence_items": [],
-    }
-    r = await client.post("/score", json=payload)
-    assert r.status_code == 200
-    data = r.json()
-    assert "score" in data
-    assert "confidence" in data
+async def post(client, items: list[Backend], **body):
+    first, second = use_backends(*items)
+    payload = {"dimension": "demand_pain", "idea_text": "An idea", "evidence_items": EVIDENCE}
+    with first, second:
+        return await client.post("/score", json=payload | body)
 
 
-@pytest.mark.asyncio
-async def test_score_returns_model_name(client):
-    payload = {
-        "dimension": "feasibility",
-        "idea_text": "A React app",
-        "evidence_items": [],
-    }
-    r = await client.post("/score", json=payload)
-    assert r.status_code == 200
-    data = r.json()
-    assert data["model"] == "claude-sonnet-4-6"
+async def test_health_and_ready(client):
+    assert (await client.get("/health")).json()["service"] == "scorer"
+    data = (await client.get("/ready")).json()
+    assert set(DIMENSIONS) <= set(data["rubrics_available"])
+
+
+@pytest.mark.parametrize("dimension", DIMENSIONS)
+async def test_valid_reply_is_returned_with_versions_and_cost(client, dimension):
+    response = await post(client, [fake_backend("scorer-lora@v1", reply())], dimension=dimension)
+    data = response.json()
+    assert data["score"] == 3.5
+    assert data["model"] == "scorer-lora@v1"
+    assert data["rubric_version"].startswith(f"{dimension}@")
+    assert data["cost_usd"] == pytest.approx(0.00045)
+
+
+async def test_invalid_json_is_retried_once(client):
+    data = (await post(client, [fake_backend("m", "not json", reply())])).json()
+    assert data["score"] == 3.5
+    assert data["used_fallback"] is False
+
+
+async def test_falls_back_to_the_second_model(client):
+    first = fake_backend("local", "bad", "bad again")
+    second = fake_backend("hosted", reply(score=2.0))
+    data = (await post(client, [first, second])).json()
+    assert data["model"] == "hosted"
+    assert data["used_fallback"] is True
+
+
+async def test_invented_evidence_id_is_invalid(client):
+    invented = reply(evidence_ids=["card_999#c0"])
+    data = (await post(client, [fake_backend("m", invented, invented)])).json()
+    assert data["score"] is None
+    assert data["error"] == "invalid_output"
+
+
+async def test_no_model_gives_an_error_not_a_made_up_score(client):
+    data = (await post(client, [])).json()
+    assert data["score"] is None
+    assert data["error"] == "model_unavailable"
+
+
+async def test_no_evidence_gives_no_score(client):
+    data = (await post(client, [fake_backend("m", reply())], evidence_items=[])).json()
+    assert data["error"] == "no_evidence"
+
+
+async def test_unknown_dimension_is_404(client):
+    response = await post(client, [], dimension="nonexistent_dimension_xyz")
+    assert response.status_code == 404
+
+
+def test_json_in_a_markdown_fence_is_read():
+    assert backends.extract_json('```json\n{"a": 1}\n```') == {"a": 1}

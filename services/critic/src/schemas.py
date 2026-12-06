@@ -32,6 +32,14 @@ class ChallengeResponse(BaseModel):
     evidence_ids: list[str]
 
 
+class ScreenRequest(BaseModel):
+    text: str
+
+
+class ScreenResponse(BaseModel):
+    blocked: bool
+
+
 class ApprovalRequest(BaseModel):
     estimated_cost: float
     context: str | None = None

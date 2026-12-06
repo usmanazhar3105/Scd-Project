@@ -36,14 +36,15 @@ class DebateEngine:
         # 1. Obtain market gaps from Analyst service if not supplied
         active_gaps = gaps or await kb_client.fetch_market_gaps()
         if not active_gaps:
-            logger.warning("No market gaps available, using default gap.")
-            active_gaps = [
-                GapInput(
-                    niche="devtools",
-                    gap_description="General developer workflow bottlenecks and testing pain.",
-                    supporting_card_ids=["card-dev-01", "card-dev-02"],
-                )
-            ]
+            return GenerateResponse(
+                status="no_gaps",
+                run_id=run_id,
+                rounds_completed=0,
+                ideas=[],
+                total_surviving=0,
+                traces=[],
+            )
+        active_gaps = active_gaps[:5]
 
         surviving_ideas: list[IdeaItem] = []
         all_evaluated_ideas: list[IdeaItem] = []

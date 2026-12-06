@@ -17,7 +17,7 @@ Base: Any = declarative_base()
 
 
 class TraceIndex(Base):
-    __tablename__ = "traces_index"
+    __tablename__ = "agent_traces"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     run_id = Column(String(128), index=True, nullable=False)

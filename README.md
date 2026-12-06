@@ -19,9 +19,9 @@ idea-validator/
 │   ├── ingestion/          # Data scraping and source ingestion pipelines
 │   ├── finetune/           # Model fine-tuning and adaptation scripts
 │   └── evaluation/         # Batch offline evaluation jobs
-├── k8s/                    # Kubernetes manifests and Helm charts
+├── k8s/                    # Kubernetes manifests (applied with `kubectl apply -k .`)
 ├── rubrics/
-│   └── demand_pain.yaml    # Demand & pain point evaluation rubric definition
+│   └── *.yaml              # One versioned rubric for each of the six dimensions
 ├── services/
 │   ├── agentops/           # Telemetry, tracing, and agent observability
 │   ├── analyst/            # Market synthesis and data analysis agent
@@ -30,12 +30,12 @@ idea-validator/
 │   ├── ideation/           # Idea expansion and pivot generator
 │   ├── kb/                 # Knowledge base and vector retrieval service
 │   ├── orchestrator/       # Multi-agent workflow coordination engine
-│   ├── scorer/             # Deterministic rubric weight calculator
+│   ├── scorer/             # Model scoring of one dimension with a rubric
 │   ├── scouts/             # Market search and social discussion scouts
 │   ├── tools/              # Shared agent tool integrations
 │   ├── ui/                 # Web dashboard and report viewer
 │   ├── validators/         # Domain-specific validation agents
-│   └── verdict/            # Final recommendation and report generation
+│   └── verdict/            # Rule engine: gates, weights, thresholds
 ├── .env.example            # Environment variables template
 ├── .gitignore              # Git ignore rules (Python, Node, Docker, secrets)
 ├── docker-compose.yml      # Local development stack (Postgres, Redis, services)
@@ -102,7 +102,7 @@ cd services/gateway && mypy src --config-file ../../pyproject.toml   # one servi
 
 ### 3. Launch Infrastructure & Services
 
-Start the core infrastructure (PostgreSQL on port `5432`, Redis on port `6379`) along with backend placeholder services:
+Start the core infrastructure (PostgreSQL on port `5432`, Redis on port `6379`) along with backend services:
 
 ```bash
 docker-compose up -d postgres redis
@@ -124,62 +124,46 @@ docker-compose up --build
 
 ## Presets & Configuration
 
-Idea scoring weights and rubrics can be adjusted without code changes:
+Weights and thresholds are in [`config/weights.json`](config/weights.json). Rubrics are in [`rubrics/`](rubrics/). All presets use Go at 70, No-Go below 50 and a floor of 1.5.
 
-- **Presets** are configured in [`config/weights.json`](file:///d:/uni%20projects%20sem%205/scd%20project/config/weights.json):
-  - `startup`: Focuses on pain urgency, market size, and willingness to pay.
-  - `portfolio`: Focuses on technical complexity and showcase value.
-  - `course_project`: Focuses on academic rubric compliance and feasibility.
-- **Rubrics** are defined in [`rubrics/`](file:///d:/uni%20projects%20sem%205/scd%20project/rubrics/):
-  - [`demand_pain.yaml`](file:///d:/uni%20projects%20sem%205/scd%20project/rubrics/demand_pain.yaml): Criteria, levels (1-5), weights, and required evidence.
+| Preset | Demand | Competition | Differentiation | Feasibility | Risk | Learning |
+|---|---|---|---|---|---|---|
+| `startup` | 25 | 20 | 20 | 15 | 15 | 5 |
+| `portfolio` | 15 | 15 | 15 | 25 | 10 | 20 |
+| `course_project` | 10 | 10 | 15 | 35 | 10 | 20 |
 
 ---
 
 ## Documentation
 
-- Architecture decisions are tracked as ADRs in [`docs/decisions/`](file:///d:/uni%20projects%20sem%205/scd%20project/docs/decisions/).
-- See [`docs/decisions/0001-multi-agent-validation-architecture.md`](file:///d:/uni%20projects%20sem%205/scd%20project/docs/decisions/0001-multi-agent-validation-architecture.md) for the initial architectural design.
+- [Runbook](docs/RUNBOOK.md): start, load data, deploy, evaluate, replay.
+- [Decision records](docs/decisions/).
+- [AI-usage log](docs/AI-USAGE.md).
 
 ---
 
 ## Continuous Integration & Branch Protection
 
-All contributions targeting the `main` branch must pass the **PR Checks** workflow defined in [`.github/workflows/pr-checks.yml`](file:///d:/uni%20projects%20sem%205/scd%20project/.github/workflows/pr-checks.yml).
+All contributions targeting the `main` branch must pass the **PR Checks** workflow defined in [`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml).
 
 ### Required Status Checks
-Branch protection on `main` must require the following 5 jobs to succeed prior to merging:
 
-1. **`lint-and-type`**:
-   - Python 3.12 environment
-   - Enforces formatting & linting with `ruff check .`
-   - Static type analysis across all services with `mypy src`, one service at a time
-
-2. **`unit-tests`**:
-   - Executes deterministic unit tests for critical decision engines:
-     - `pytest services/verdict -q`
-     - `pytest services/critic -q`
-
-3. **`retrieval-gate`**:
-   - Spawns GitHub Actions service containers for PostgreSQL (with `pgvector`) and Redis
-   - Seeds 20 hand-crafted benchmark queries against test card fixtures
-   - Evaluates retrieval precision with `pytest eval/retrieval -q`
-   - **Quality Gate:** Fails if Recall@5 is strictly less than **0.60** (60%)
-
-4. **`docker-build-and-scan`**:
-   - Matrix build across all 13 microservices: `gateway`, `ui`, `orchestrator`, `scouts`, `tools`, `kb`, `analyst`, `ideation`, `validators`, `scorer`, `verdict`, `critic`, and `agentops`
-   - Scans generated images with [Trivy](https://github.com/aquasecurity/trivy)
-   - **Security Gate:** Fails immediately on any unfixed **CRITICAL** severity vulnerabilities
-
-5. **`manifest-validation`**:
-   - Validates all Kubernetes deployment configurations using client-side dry-run:
-     - `kubeconform -strict -summary k8s/` (offline schema check)
+| Job | What it does |
+|---|---|
+| `lint-and-type` | `ruff check .`, then `mypy src` for one service at a time |
+| `unit-tests` | `pytest` in every service and job |
+| `ui-tests` | `npm test` and `npm run build` in `services/ui` |
+| `retrieval-gate` | `pytest eval/retrieval`, fails when Recall@5 is below 0.60 |
+| `docker-build-and-scan` | Builds 14 images, fails on an unfixed CRITICAL finding (Trivy) |
+| `manifest-validation` | `kubeconform -strict` on the rendered kustomization |
 
 ### Branch Protection Configuration
 In GitHub repository settings under **Settings > Branches > Branch protection rules > `main`**:
 - Check **"Require a pull request before merging"** (require at least 1 approval).
 - Check **"Require status checks to pass before merging"**:
   - Select `Lint & Type Check` (`lint-and-type`)
-  - Select `Unit Tests (Verdict & Critic)` (`unit-tests`)
+  - Select `Unit Tests` (`unit-tests`)
+  - Select `UI Component Tests & Build` (`ui-tests`)
   - Select `Retrieval Quality Gate (Recall@5 >= 0.60)` (`retrieval-gate`)
   - Select `Docker Build & Trivy Scan` (`docker-build-and-scan`)
   - Select `Kubernetes Manifest Validation` (`manifest-validation`)

@@ -4,7 +4,15 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -58,6 +66,7 @@ class Idea(Base):
 
 class IdeaVersion(Base):
     __tablename__ = "idea_versions"
+    __table_args__ = (UniqueConstraint("idea_id", "version", name="uq_idea_versions_number"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

@@ -4,9 +4,11 @@ import re
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.clusterer import cluster_cards_by_niche
 from src.config import settings
 from src.models import Card, Niche
 from src.schemas import GapItem, GapsResponse
+from src.trends_engine import compute_niche_trends
 
 logger = logging.getLogger("analyst_gaps")
 
@@ -29,6 +31,11 @@ async def detect_market_gaps(db: AsyncSession) -> GapsResponse:
     niches_res = await db.execute(select(Niche))
     niches = niches_res.scalars().all()
 
+    if not niches:
+        # The weekly job has not run yet.
+        await cluster_cards_by_niche(db)
+        await compute_niche_trends(db)
+        niches = (await db.execute(select(Niche))).scalars().all()
     if not niches:
         return GapsResponse(total_gaps=0, gaps=[])
 

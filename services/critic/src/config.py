@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     CLAUDE_MODEL: str = "claude-sonnet-4-6"
 
     KB_SERVICE_URL: str = os.getenv("KB_SERVICE_URL", "http://localhost:8001")
+    AGENTOPS_URL: str = os.getenv("AGENTOPS_URL", "http://localhost:8002")
     BUDGET_THRESHOLD: float = float(os.getenv("BUDGET_THRESHOLD", "0.10"))
 
 

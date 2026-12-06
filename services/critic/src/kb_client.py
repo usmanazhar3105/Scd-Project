@@ -23,13 +23,15 @@ async def get_card(card_id: str) -> dict[str, Any] | None:
 
 
 async def get_cards_text(evidence_ids: list[str]) -> str:
-    """Fetch multiple cards and concatenate their text as evidence block."""
+    """
+    Fetch the cards behind the evidence ids, one line for each id that was read.
+    An id has the form card_id#chunk. Return "" when no card could be read.
+    """
     parts: list[str] = []
     for eid in evidence_ids:
-        card = await get_card(eid)
+        card = await get_card(eid.split("#")[0])
         if card:
             text = card.get("text") or card.get("one_liner") or ""
-            parts.append(f"[{eid}]: {text}")
-        else:
-            parts.append(f"[{eid}]: (evidence not available)")
+            name = card.get("name") or ""
+            parts.append(f"[{eid}]: {name} {text}".replace("\n", " "))
     return "\n".join(parts)

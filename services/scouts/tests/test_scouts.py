@@ -248,3 +248,18 @@ async def test_ready_probe(async_client: AsyncClient):
     assert "status" in data
     assert "redis" in data
     assert "tools_service" in data
+
+
+@pytest.mark.asyncio
+async def test_query_reaches_the_search_apis():
+    hits = {"hits": [{"objectID": "9", "title": "Slow joins", "points": 3, "num_comments": 1}]}
+    with patch("src.scouts.hackernews.call_m5_fetch", new_callable=AsyncMock) as hn:
+        hn.return_value = {"content": json.dumps(hits), "fetched_at": "2026-11-27T10:00:00Z"}
+        items = await HackerNewsScout().run(limit=5, query="slow joins")
+    assert "hn.algolia.com" in hn.await_args.args[0] and "query=slow+joins" in hn.await_args.args[0]
+    assert items[0].url == "https://news.ycombinator.com/item?id=9"
+
+    with patch("src.scouts.github.call_m5_fetch", new_callable=AsyncMock) as gh:
+        gh.return_value = {"content": "{}", "fetched_at": "x"}
+        await GitHubScout().run(limit=1, query="slow joins")
+    assert "q=slow+joins" in gh.await_args.args[0]
