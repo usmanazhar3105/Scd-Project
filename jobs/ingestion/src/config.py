@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     )
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     REDIS_QUEUE_KEY: str = "raw_items"
+    TOOLS_SERVICE_URL: str = "http://localhost:8003"
+    AGENTOPS_URL: str = "http://localhost:8002"
 
     # OpenAI Embeddings
     OPENAI_API_KEY: str | None = os.getenv("OPENAI_API_KEY", None)
