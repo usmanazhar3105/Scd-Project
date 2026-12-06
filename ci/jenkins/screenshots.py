@@ -38,6 +38,34 @@ def shot(page, url, out, wait_ms=4000, bottom=False, full=False):
         print("could not capture", url, exc)
 
 
+def click_shot(page, url, link_text, out, wait_ms=6000):
+    """Open a Jenkins page, follow a side-menu link, then take the screenshot."""
+    try:
+        page.goto(url, wait_until="networkidle", timeout=60000)
+        page.get_by_role("link", name=link_text).first.click()
+        page.wait_for_load_state("networkidle")
+        page.wait_for_timeout(wait_ms)
+        page.screenshot(path=str(out), full_page=True)
+        print("saved", out.name)
+    except Exception as exc:
+        print("could not capture", link_text, "on", url, exc)
+
+
+def console_at(page, url, needle, out):
+    """Console output scrolled to the first line that contains needle."""
+    try:
+        page.goto(url, wait_until="networkidle", timeout=60000)
+        page.wait_for_timeout(2000)
+        line = page.get_by_text(needle).first
+        line.scroll_into_view_if_needed()
+        page.evaluate("window.scrollBy(0, -350)")
+        page.wait_for_timeout(500)
+        page.screenshot(path=str(out))
+        print("saved", out.name)
+    except Exception as exc:
+        print("could not find", needle, "in", url, exc)
+
+
 def terminal(browser, title, text_file, out):
     if not text_file.exists():
         print("missing", text_file.name)
@@ -61,12 +89,12 @@ def main():
     with sync_playwright() as p:
         browser = p.chromium.launch()
         page = browser.new_page(viewport={"width": 1440, "height": 900})
-        shot(page, f"{JENKINS}/", out / "jenkins_stage_view.png", wait_ms=6000)
-        shot(page, f"{JENKINS}/1/console", out / "jenkins_build1_failed_console.png", bottom=True)
+        shot(page, f"{JENKINS}/", out / "jenkins_job.png")
+        click_shot(page, f"{JENKINS}/", "Full Stage View", out / "jenkins_stage_view.png")
+        click_shot(page, f"{JENKINS}/1/", "Pipeline Overview", out / "jenkins_build1_failed_overview.png")
+        click_shot(page, f"{JENKINS}/2/", "Pipeline Overview", out / "jenkins_build2_green_overview.png")
+        console_at(page, f"{JENKINS}/1/console", "denied", out / "jenkins_build1_failed_console.png")
         shot(page, f"{JENKINS}/2/console", out / "jenkins_build2_green_console.png", bottom=True)
-        for path in ("pipeline-overview/", "pipeline-graph/"):
-            shot(page, f"{JENKINS}/1/{path}", out / f"jenkins_build1_graph_{path.strip('/')}.png")
-            shot(page, f"{JENKINS}/2/{path}", out / f"jenkins_build2_graph_{path.strip('/')}.png")
         shot(page, f"{AGENTOPS}/dashboard", out / "agentops_dashboard.png", full=True)
         terminal(browser, "Drift report: POST /drift (agentops, Kubernetes test cluster)", ev / "drift.json",
                  out / "drift_report.png")
