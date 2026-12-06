@@ -59,7 +59,7 @@ async def cluster_cards_by_niche(
     valid_cards: list[Card] = []
 
     for card in cards:
-        if card.chunks and len(card.chunks) > 0 and card.chunks[0].embedding:
+        if card.chunks and card.chunks[0].embedding is not None:
             emb = card.chunks[0].embedding
             # In sqlite test runs, vector may be string or list
             if isinstance(emb, str):

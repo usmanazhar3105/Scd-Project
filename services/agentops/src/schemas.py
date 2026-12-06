@@ -59,8 +59,9 @@ class DriftRequest(BaseModel):
 class DriftResponse(BaseModel):
     period_start: str
     period_end: str
+    data_freshness: dict[str, Any]
     cards_added_this_week: dict[str, int]
     cards_added_last_week: dict[str, int]
     source_growth_rate: dict[str, float]
     niche_coverage_change: dict[str, Any]
-    verdict_distribution_shift: dict[str, float]
+    verdict_distribution_shift: dict[str, Any]

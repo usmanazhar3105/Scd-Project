@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     REDIS_PASSWORD: str | None = os.getenv("REDIS_PASSWORD", None)
     REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379/0")
 
+    # Official API credentials. Empty means: call without them.
+    GITHUB_TOKEN: str = ""
+    REDDIT_CLIENT_ID: str = ""
+    REDDIT_CLIENT_SECRET: str = ""
+
     # Fetcher & Cache Configuration
     USER_AGENT: str = "idea-validator-bot/1.0"
     CACHE_TTL_SECONDS: int = 300  # 5 minutes
@@ -24,6 +29,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_DELAY_SECONDS: float = 1.0  # Max 1 req/sec per domain
     BACKOFF_DURATION_SECONDS: float = 10.0  # Backoff duration on 429
     REQUEST_TIMEOUT_SECONDS: float = 10.0
+    MAX_REDIRECTS: int = 3
 
 
 settings = Settings()

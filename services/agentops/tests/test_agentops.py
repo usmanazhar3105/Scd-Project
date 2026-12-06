@@ -120,3 +120,54 @@ async def test_fallback_and_injection_counters(client):
     metrics = await client.get("/metrics")
     assert "fallback_count_total" in metrics.text or "fallback_count" in metrics.text
     assert "injection_blocked_count" in metrics.text
+
+
+@pytest.mark.asyncio
+async def test_drift_counts_the_stored_cards_and_verdicts(client):
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import text
+
+    from src.database import get_db
+    from src.main import app
+
+    async def run(*statements):
+        async for db in app.dependency_overrides[get_db]():
+            for sql, values in statements:
+                await db.execute(text(sql), values)
+            await db.commit()
+
+    now = datetime.now(UTC)
+    old = (now - timedelta(days=10)).isoformat()
+    rows = [(now.isoformat(), '["ai"]', "GO"), (old, '["db"]', "NO-GO")]
+    await run(
+        ("CREATE TABLE cards (source TEXT, fetched_at TEXT, niche_tags TEXT)", {}),
+        ("CREATE TABLE verdicts (verdict TEXT, created_at TEXT)", {}),
+        *[("INSERT INTO cards VALUES ('github', :a, :t)", {"a": at, "t": tags}) for at, tags, _ in rows],
+        *[("INSERT INTO verdicts VALUES (:v, :a)", {"v": verdict, "a": at}) for at, _, verdict in rows],
+    )
+    try:
+        data = (await client.post("/drift", json={"weeks_back": 1})).json()
+    finally:
+        await run(("DROP TABLE cards", {}), ("DROP TABLE verdicts", {}))
+
+    assert data["cards_added_this_week"] == {"github": 1}
+    assert data["cards_added_last_week"] == {"github": 1}
+    assert data["niche_coverage_change"]["new_niches_detected"] == ["ai"]
+    assert data["verdict_distribution_shift"]["shift_points"] == 100.0
+
+
+@pytest.mark.asyncio
+async def test_dashboard_shows_cost_per_verdict(client, tmp_path):
+    with patch("src.config.settings.TRACES_DIR", str(tmp_path)):
+        base = {"run_id": "r9", "agent": "validators", "step_id": "score", "cost_usd": 0.03, "latency_ms": 200}
+        await client.post("/trace", json=base)
+        await client.post(
+            "/trace",
+            json={"run_id": "r9", "step_id": "verdict_computed", "agent": "orchestrator",
+                  "kind": "decision", "tool": "verdict_computed"},
+        )
+        page = await client.get("/dashboard")
+
+    assert page.status_code == 200
+    assert "<th scope='row'>cost_per_verdict_usd</th><td>0.03</td>" in page.text

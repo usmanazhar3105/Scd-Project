@@ -1,112 +1,63 @@
-import time
-from collections import Counter
+"""Competition and Differentiation agent."""
 
-from src.kb_client import kb_client
-from src.schemas import DimensionScore, IdeaInput, ProfileInput
-from src.scoring_client import scoring_client
-from src.tracer import tracer
+import re
+from typing import Any
+
+from src.schemas import IdeaInput, ProfileInput
+from src.scorers.base import (
+    ScorerAgent,
+    common_features,
+    count_matching,
+    significant_words,
+)
+
+PRODUCT_SOURCES = {"github", "producthunt"}
+LAUNCH_WORDS = re.compile(r"show hn|launch|introducing|we built|i built", re.IGNORECASE)
+GAP_WORDS = r"missing|lacks?\b|no way|wish|does ?n[o']t|without|can ?n[o']t|only supports"
+DUPLICATE_OVERLAP = 0.7
 
 
-class CompetitionScorer:
-    def __init__(self) -> None:
-        self.dimension = "competition"
+def _is_product(item: dict[str, Any]) -> bool:
+    text = f"{item.get('title') or ''} {item.get('quote', '')}"
+    return item.get("source") in PRODUCT_SOURCES or bool(LAUNCH_WORDS.search(text))
 
-    async def score(
-        self,
-        idea: IdeaInput,
-        profile: ProfileInput,
-        run_id: str,
-    ) -> DimensionScore:
-        """
-        Score competitive landscape:
-        1. Searches KB (POST /search) for existing products in same niche.
-        2. Computes features from evidence (counts, dates, diversity).
-        3. Calls POST /score on M10 with rubric + idea + evidence.
-        4. If no evidence_ids returned: score = null, scorer abstains.
-        """
-        start_time = time.perf_counter()
 
-        # 1. Search KB for competing products in same niche
-        query = f"{idea.niche} {idea.title} alternative competitor existing product software"
-        evidence_items = await kb_client.search(
-            query=query,
-            niche=idea.niche,
-            top_k=8,
-        )
+class CompetitionScorer(ScorerAgent):
+    name = "scorer_competition"
+    dimensions = ("competition", "differentiation")
 
-        evidence_ids = [
-            e["card_id"] for e in evidence_items if "card_id" in e and e["card_id"]
-        ]
+    def query(self, idea: IdeaInput) -> str:
+        return f"{idea.title} {idea.description} alternative competitor existing product"
 
-        # 5. Abstention rule: if no evidence_ids returned, score = null
-        if not evidence_ids:
-            latency = round(time.perf_counter() - start_time, 3)
-            dim_score = DimensionScore(
-                dimension=self.dimension,
-                score=None,
-                confidence=0.0,
-                evidence_ids=[],
-                features={},
-                reason="Abstaining: No competitive market evidence found in KB.",
-            )
-            await tracer.trace(
-                run_id=run_id,
-                agent_name="scorer_competition",
-                input_summary=f"Competition search for '{idea.title}'",
-                output_summary="Abstained: 0 evidence items found",
-                latency=latency,
-                cost=0.0002,
-                status="abstained",
-            )
-            return dim_score
-
-        # 2. Compute features from evidence
-        sources = [e.get("source", "unknown") for e in evidence_items]
-        source_counts = Counter(sources)
-        diversity_score = round(len(source_counts) / max(1, len(sources)), 2)
-
-        features = {
-            "competitor_count": len(evidence_items),
-            "sources_diversity": len(source_counts),
-            "source_distribution": dict(source_counts),
-            "diversity_score": diversity_score,
-            "sample_incumbents": [e.get("quote", "")[:100] for e in evidence_items[:2]],
+    def features(
+        self, idea: IdeaInput, profile: ProfileInput, evidence: list[dict[str, Any]]
+    ) -> dict[str, dict[str, Any]]:
+        wanted = significant_words(f"{idea.title} {idea.description}")
+        products = {
+            e.get("url") or e.get("card_id"): e for e in evidence if _is_product(e)
         }
 
-        # 3. Call M10 scoring model
-        scoring_res = await scoring_client.call_scorer(
-            dimension=self.dimension,
-            idea=idea.model_dump(),
-            evidence=evidence_items,
-            features=features,
-        )
+        max_overlap, closest = 0.0, None
+        for item in products.values():
+            words = significant_words(f"{item.get('title') or ''} {item.get('quote', '')}")
+            overlap = len(wanted & words) / len(wanted) if wanted else 0.0
+            if overlap > max_overlap:
+                max_overlap, closest = overlap, item
 
-        latency = round(time.perf_counter() - start_time, 3)
-        cost = 0.001
+        duplicate = None
+        # A very short description matches too much to call anything a duplicate.
+        if closest and max_overlap >= DUPLICATE_OVERLAP and len(wanted) >= 5:
+            duplicate = closest.get("title") or closest.get("url")
 
-        dim_score = DimensionScore(
-            dimension=self.dimension,
-            score=scoring_res["score"],
-            confidence=scoring_res["confidence"],
-            evidence_ids=evidence_ids,
-            features=features,
-            reason=scoring_res["reason"],
-            rubric_version=scoring_res["rubric_version"],
-            model=scoring_res["model"],
-        )
-
-        # 4. Trace call
-        await tracer.trace(
-            run_id=run_id,
-            agent_name="scorer_competition",
-            input_summary=f"Competition search for '{idea.title}' in niche '{idea.niche}'",
-            output_summary=f"Score: {dim_score.score}, Conf: {dim_score.confidence}, Competitors: {len(evidence_ids)}",
-            latency=latency,
-            cost=cost,
-            status="completed",
-        )
-
-        return dim_score
+        competition = common_features(evidence) | {
+            "competitor_count": len(products),
+            "duplicate_product": duplicate,
+        }
+        differentiation = common_features(evidence) | {
+            "max_overlap": round(max_overlap, 2),
+            "gap_mentions": count_matching(evidence, GAP_WORDS),
+        }
+        return {"competition": competition, "differentiation": differentiation}
 
 
 competition_scorer = CompetitionScorer()

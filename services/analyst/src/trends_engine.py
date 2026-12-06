@@ -35,6 +35,16 @@ def calculate_linear_slope(monthly_counts: list[int]) -> float:
     return round(slope, 3)
 
 
+def monthly_series(monthly: dict[str, int], window: int = 12) -> list[int]:
+    """Counts for each month up to the latest one, at most `window`, with zeros kept."""
+    if not monthly:
+        return []
+    numbers = {int(k[:4]) * 12 + int(k[5:]) - 1: v for k, v in monthly.items()}
+    last = max(numbers)
+    first = max(min(numbers), last - window + 1)
+    return [numbers.get(n, 0) for n in range(first, last + 1)]
+
+
 def determine_trend_label(slope: float) -> str:
     """
     Label trend as rising, saturated, or flat based on configured thresholds.
@@ -85,9 +95,8 @@ async def compute_niche_trends(db: AsyncSession) -> TrendsResponse:
 
         # Sort months chronologically
         sorted_months = sorted(monthly_map.keys())
-        counts_series = [monthly_map[m] for m in sorted_months]
 
-        slope = calculate_linear_slope(counts_series)
+        slope = calculate_linear_slope(monthly_series(monthly_map))
         status_label = determine_trend_label(slope)
 
         # Update niche in database

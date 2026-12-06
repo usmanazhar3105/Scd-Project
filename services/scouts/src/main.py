@@ -41,10 +41,10 @@ app.add_middleware(
 )
 
 
-async def execute_scout_job(scout_name: str, limit: int) -> list[RawItem]:
+async def execute_scout_job(scout_name: str, limit: int, query: str = "") -> list[RawItem]:
     """Execute scout extraction and persist raw items into Redis queue 'raw_items'."""
     scout = get_scout(scout_name)
-    items = await scout.run(limit=limit)
+    items = await scout.run(limit=limit, query=query)
 
     for item in items:
         await redis_manager.push_raw_item(item.model_dump(mode="json"))
@@ -114,7 +114,7 @@ async def trigger_scout_fetch(
         ) from exc
 
     if payload.background:
-        background_tasks.add_task(execute_scout_job, payload.scout.value, payload.limit)
+        background_tasks.add_task(execute_scout_job, payload.scout.value, payload.limit, payload.query)
         return ScoutTriggerResponse(
             status="triggered_in_background",
             scout=payload.scout.value,
@@ -124,7 +124,7 @@ async def trigger_scout_fetch(
         )
 
     # Synchronous execution
-    items = await execute_scout_job(payload.scout.value, payload.limit)
+    items = await execute_scout_job(payload.scout.value, payload.limit, payload.query)
 
     return ScoutTriggerResponse(
         status="completed",

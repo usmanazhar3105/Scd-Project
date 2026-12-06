@@ -15,6 +15,22 @@ for key in list(sys.modules.keys()):
 
 from src.main import app  # noqa: E402
 
+DIMS = [
+    "demand_pain",
+    "competition",
+    "differentiation",
+    "feasibility",
+    "risk",
+    "learning",
+]
+
+# Three independent sources on three platforms.
+EVIDENCE = [
+    {"evidence_id": "card_a#c0", "source": "hackernews", "url": "https://a"},
+    {"evidence_id": "card_b#c0", "source": "github", "url": "https://b"},
+    {"evidence_id": "card_c#c0", "source": "reddit", "url": "https://c"},
+]
+
 
 @pytest_asyncio.fixture
 async def client():
@@ -23,30 +39,35 @@ async def client():
 
 
 @pytest.fixture
-def make_scores():
-    """Return a factory that creates dimension scores passing all hard gates."""
+def make_request():
+    """Build a request body that passes all hard gates unless you override it."""
 
-    def _make(overrides: dict | None = None) -> list[dict]:
-        base = {
-            "demand_pain": 4.0,
-            "competition": 3.5,
-            "feasibility": 3.0,
-            "risk": 3.0,
-            "differentiation": 3.5,
-            "learning": 4.0,
+    def _make(
+        scores: dict | None = None,
+        goal: str = "startup",
+        confidence: float = 0.85,
+        features: dict | None = None,
+        evidence: list | None = None,
+        **extra,
+    ) -> dict:
+        values = dict.fromkeys(DIMS, 3.5) | (scores or {})
+        evidence = EVIDENCE if evidence is None else evidence
+        return {
+            "idea_id": "idea-1",
+            "version": 1,
+            "evidence": evidence,
+            "scores": [
+                {
+                    "dimension": dim,
+                    "score": values[dim],
+                    "confidence": confidence,
+                    "evidence_ids": [e["evidence_id"] for e in evidence],
+                    "features": (features or {}).get(dim, {}),
+                }
+                for dim in DIMS
+            ],
+            "profile": {"goal": goal, "hours_per_week": 20, "weeks_available": 12},
+            **extra,
         }
-        if overrides:
-            base.update(overrides)
-        return [
-            {
-                "dimension": dim,
-                "score": score,
-                "confidence": 0.85,
-                # 3 distinct source prefixes → sources>=3, platforms>=2
-                "evidence_ids": ["hn-001", "gh-002", "re-003"],
-                "reason": f"Test score for {dim}",
-            }
-            for dim, score in base.items()
-        ]
 
     return _make

@@ -1,5 +1,7 @@
 import json
+import logging
 from datetime import UTC, datetime
+from urllib.parse import quote_plus
 
 from src.schemas import RawItem
 from src.scouts.base import BaseScout
@@ -14,7 +16,34 @@ class HackerNewsScout(BaseScout):
     title, url, text, score, and comment count.
     """
 
-    async def run(self, limit: int = 10) -> list[RawItem]:
+    async def search(self, query: str, limit: int) -> list[RawItem]:
+        """Search stories with the official Hacker News search API."""
+        url = f"https://hn.algolia.com/api/v1/search?query={quote_plus(query)}&tags=story&hitsPerPage={limit}"
+        try:
+            res = await call_m5_fetch(url)
+            hits = json.loads(res.get("content", "{}")).get("hits", [])
+        except Exception as exc:
+            logging.getLogger("scout_hackernews").warning("Search failed: %s", exc)
+            return []
+        now = datetime.now(UTC).isoformat()
+        return [
+            RawItem(
+                source="hackernews",
+                url=hit.get("url") or f"https://news.ycombinator.com/item?id={hit['objectID']}",
+                title=hit.get("title") or "Untitled",
+                raw_text=(
+                    f"{hit.get('story_text') or hit.get('title') or ''}\n\n"
+                    f"Score: {hit.get('points') or 0} | Comments: {hit.get('num_comments') or 0}"
+                ),
+                published_at=hit.get("created_at"),
+                fetched_at=res.get("fetched_at", now),
+            )
+            for hit in hits[:limit]
+        ]
+
+    async def run(self, limit: int = 10, query: str = "") -> list[RawItem]:
+        if query:
+            return await self.search(query, limit)
         items: list[RawItem] = []
         half_limit = max(1, limit // 2)
 

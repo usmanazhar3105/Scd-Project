@@ -3,8 +3,10 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.responses import HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src import dashboard
 from src.budget import BudgetEnforcer, BudgetExceeded
 from src.config import settings
 from src.database import (
@@ -64,15 +66,18 @@ async def ready():
 
 @app.post("/trace", response_model=TraceCreateResponse)
 async def post_trace(record: TraceRecord, db: AsyncSession = Depends(get_db)):
-    """Write trace record to traces_index table and append to traces/{run_id}.jsonl file."""
+    """Write trace record to agent_traces table and append to traces/{run_id}.jsonl file."""
     # 1. Append to .jsonl file
     append_trace_to_file(record)
 
-    # 2. Persist to postgres traces_index table
+    # 2. Persist to postgres agent_traces table
     await save_trace_record(db, record)
 
     # 3. Observe metrics
-    record_trace_metrics(record)
+    run_cost = 0.0
+    if record.tool == "verdict_computed":
+        run_cost = sum(r.cost_usd for r in await get_run_traces(db, record.run_id))
+    record_trace_metrics(record, run_cost)
 
     return TraceCreateResponse(
         status="recorded",
@@ -131,6 +136,11 @@ async def prometheus_metrics():
     """Return Prometheus-format metrics."""
     metrics_data, content_type = get_prometheus_metrics()
     return Response(content=metrics_data, media_type=content_type)
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+async def dashboard_page(db: AsyncSession = Depends(get_db)):
+    return dashboard.render(await dashboard.summary(db))
 
 
 @app.post("/drift", response_model=DriftResponse)

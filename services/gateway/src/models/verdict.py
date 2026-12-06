@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from sqlalchemy import DateTime, Float, ForeignKey, String, UniqueConstraint
 from sqlalchemy import Enum as SQLEnum
-from sqlalchemy import Float, ForeignKey, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -17,6 +18,8 @@ if TYPE_CHECKING:
 
 class Verdict(Base):
     __tablename__ = "verdicts"
+    # Two requests that store the same result at the same time keep one row.
+    __table_args__ = (UniqueConstraint("version_id", "run_id", name="uq_verdicts_version_run"),)
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -31,8 +34,19 @@ class Verdict(Base):
         index=True,
     )
     verdict: Mapped[VerdictEnum] = mapped_column(
-        SQLEnum(VerdictEnum, name="verdict_enum", create_type=False),
+        # Store the value ("NO-GO"), not the Python name ("NO_GO").
+        SQLEnum(
+            VerdictEnum,
+            name="verdict_enum",
+            create_type=False,
+            values_callable=lambda enum: [member.value for member in enum],
+        ),
         nullable=False,
+    )
+    run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    card: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC)
     )
     score: Mapped[float] = mapped_column(
         Float,
@@ -73,9 +87,10 @@ class DimensionScore(Base):
         String(100),
         nullable=False,
     )
-    score: Mapped[float] = mapped_column(
+    # Empty when the dimension could not be scored.
+    score: Mapped[float | None] = mapped_column(
         Float,
-        nullable=False,
+        nullable=True,
     )
     conf: Mapped[float] = mapped_column(
         Float,

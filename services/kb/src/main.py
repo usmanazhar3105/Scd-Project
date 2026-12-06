@@ -1,3 +1,4 @@
+import logging
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
@@ -9,13 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.analytics import get_freshness_stats, get_niches_trends
 from src.config import settings
-from src.database import get_db
+from src.database import get_db, init_db
+from src.ingest import ingest_items
 from src.models import Card
 from src.redis_client import redis_cache
 from src.schemas import (
     CardResponse,
     FreshnessResponse,
     HealthResponse,
+    IngestRequest,
+    IngestResponse,
     NicheTrendItem,
     ReadyResponse,
     SearchRequest,
@@ -26,7 +30,11 @@ from src.search_engine import execute_hybrid_search
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    # Startup actions
+    try:
+        await init_db()
+    except Exception as exc:
+        # /ready reports the database. The service still starts.
+        logging.getLogger("kb_main").warning("Could not create the card tables: %s", exc)
     yield
     # Shutdown actions
     await redis_cache.close()
@@ -97,6 +105,15 @@ async def search_endpoint(
         cached=is_cached,
         evidence=evidence_items,
     )
+
+
+@app.post("/ingest", response_model=IngestResponse, tags=["Ingestion"])
+async def ingest_endpoint(
+    payload: IngestRequest,
+    db: AsyncSession = Depends(get_db),
+) -> IngestResponse:
+    """Turn fetched items into cards. A URL that is already stored is skipped."""
+    return await ingest_items(db, payload.items)
 
 
 @app.get("/cards/{id}", response_model=CardResponse, status_code=status.HTTP_200_OK, tags=["Cards"])

@@ -15,6 +15,8 @@ RUN useradd -m app
 WORKDIR /app
 COPY --from=build /install /usr/local
 COPY src/ ./src/
+COPY alembic/ ./alembic/
+COPY alembic.ini .
 USER app
 EXPOSE 8000
-CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn src.main:app --host 0.0.0.0 --port 8000"]

@@ -1,11 +1,6 @@
-import json
-import logging
-from pathlib import Path
-
 from fastapi import FastAPI
 
-from src.config import settings
-from src.engine import compute_verdict
+from src.engine import compute_verdict, load_weights_file
 from src.schemas import (
     DimensionScore,
     HealthResponse,
@@ -15,9 +10,7 @@ from src.schemas import (
     WhatIfRequest,
 )
 
-logger = logging.getLogger("verdict_main")
-
-app = FastAPI(title="idea-validator-verdict", version="1.0.0")
+app = FastAPI(title="idea-validator-verdict", version="2.0.0")
 
 
 @app.get("/health", response_model=HealthResponse)
@@ -27,47 +20,41 @@ async def health() -> HealthResponse:
 
 @app.get("/ready", response_model=ReadyResponse)
 async def ready() -> ReadyResponse:
-    path = Path(settings.WEIGHTS_PATH)
-    presets: list[str] = []
-    if path.exists():
-        data = json.loads(path.read_text(encoding="utf-8"))
-        presets = list(data.get("presets", {}).keys())
-    return ReadyResponse(status="ready", presets_available=presets)
+    # A missing weights file raises, so the probe fails.
+    data = load_weights_file()
+    return ReadyResponse(
+        status="ready",
+        presets_available=list(data.get("presets", {})),
+        weights_version=str(data.get("version", "0")),
+    )
+
+
+def _compute(request: VerdictRequest, scores: list[DimensionScore]) -> VerdictResponse:
+    return compute_verdict(
+        idea_id=request.idea_id,
+        version=request.version,
+        scores=scores,
+        profile=request.profile,
+        verdict_config=request.config,
+        evidence=request.evidence,
+        objections=request.objections,
+        run_id=request.run_id,
+    )
 
 
 @app.post("/verdict", response_model=VerdictResponse)
 async def verdict(request: VerdictRequest) -> VerdictResponse:
-    return compute_verdict(
-        idea_id=request.idea_id,
-        version=request.version,
-        scores=request.scores,
-        profile=request.profile,
-        verdict_config=request.config,
-    )
+    return _compute(request, request.scores)
 
 
 @app.post("/whatif", response_model=VerdictResponse)
 async def whatif(request: WhatIfRequest) -> VerdictResponse:
-    # Apply changes to scores
-    modified_scores: list[DimensionScore] = []
-    score_lookup = {s.dimension: s for s in request.scores}
-    for dim, new_score in request.changes.items():
-        if dim in score_lookup:
-            orig = score_lookup[dim]
-            modified_scores.append(orig.model_copy(update={"score": new_score}))
-        else:
-            modified_scores.append(
-                DimensionScore(dimension=dim, score=new_score, confidence=0.5)
-            )
-    # Keep unchanged scores
-    for s in request.scores:
-        if s.dimension not in request.changes:
-            modified_scores.append(s)
-
-    return compute_verdict(
-        idea_id=request.idea_id,
-        version=request.version,
-        scores=modified_scores,
-        profile=request.profile,
-        verdict_config=request.config,
-    )
+    current = {s.dimension: s for s in request.scores}
+    for dimension, new_score in request.changes.items():
+        base = current.get(dimension) or DimensionScore(
+            dimension=dimension, confidence=0.5
+        )
+        current[dimension] = DimensionScore.model_validate(
+            base.model_dump() | {"score": new_score}
+        )
+    return _compute(request, list(current.values()))

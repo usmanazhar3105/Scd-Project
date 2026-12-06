@@ -19,6 +19,7 @@ class SearchRequest(BaseModel):
 class EvidenceItem(BaseModel):
     evidence_id: str
     card_id: str
+    title: str = ""
     quote: str
     source: str
     url: str
@@ -34,6 +35,23 @@ class SearchResponse(BaseModel):
     results_count: int
     cached: bool = False
     evidence: list[EvidenceItem] = Field(default_factory=list)
+
+
+class IngestItem(BaseModel):
+    source: str = Field(..., min_length=1, max_length=50)
+    url: str = Field(..., pattern=r"^https?://", max_length=1024)
+    title: str = Field(..., min_length=1)
+    raw_text: str = ""
+    published_at: datetime | None = None
+
+
+class IngestRequest(BaseModel):
+    items: list[IngestItem] = Field(..., max_length=200)
+
+
+class IngestResponse(BaseModel):
+    added: int
+    skipped: int
 
 
 class CardResponse(BaseModel):

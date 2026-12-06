@@ -297,3 +297,45 @@ async def test_retrieval_quality_20_queries_recall_at_5(async_client: AsyncClien
     print("==========================================")
 
     assert recall_at_5 >= 0.60, f"Recall@5 was {recall_at_5:.2%}, expected at least 60.0%"
+
+
+# ==============================================================================
+# 6. On-demand ingestion and evidence ids
+# ==============================================================================
+@pytest.mark.asyncio
+async def test_ingest_is_repeatable_and_ids_are_stable(async_client: AsyncClient):
+    items = [
+        {
+            "source": "github",
+            "url": "https://github.com/example/zebra-linter",
+            "title": "Zebra linter",
+            "raw_text": "<p>Zebra migration linter finds <script>x()</script> unsafe schema changes.</p>",
+        }
+    ]
+    first = (await async_client.post("/ingest", json={"items": items})).json()
+    second = (await async_client.post("/ingest", json={"items": items})).json()
+    assert first == {"added": 1, "skipped": 0}
+    assert second == {"added": 0, "skipped": 1}
+
+    found = (await async_client.post("/search", json={"query": "zebra migration linter", "top_k": 1})).json()
+    item = found["evidence"][0]
+    assert item["evidence_id"] == f"{item['card_id']}#c0"
+    assert item["title"] == "Zebra linter"
+    assert "x()" not in item["quote"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_rejects_a_url_that_is_not_http(async_client: AsyncClient):
+    bad = [{"source": "x", "url": "file:///etc/passwd", "title": "t"}]
+    assert (await async_client.post("/ingest", json={"items": bad})).status_code == 422
+
+
+def test_postgres_search_uses_vector_and_full_text():
+    from sqlalchemy.dialects import postgresql
+
+    from src.schemas import SearchFilters
+    from src.search_engine import postgres_search_statement
+
+    statement = postgres_search_statement("slow joins", embed_query("slow joins"), SearchFilters(niche="database"))
+    sql = str(statement.compile(dialect=postgresql.dialect()))
+    assert "<=>" in sql and "ts_rank_cd" in sql and "to_tsquery" in sql and "LIMIT" in sql

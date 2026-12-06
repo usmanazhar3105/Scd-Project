@@ -35,18 +35,25 @@ INJECTION_BLOCKED_COUNT = Counter(
     "Total count of prompt injections blocked",
 )
 
+APPROVAL_COUNT = Counter(
+    "approval_count",
+    "Total number of runs that stopped to ask for approval",
+)
+
 # In-memory tracking for cache hit rate
 _cache_hits = 0
 _cache_total = 0
 
 
-def record_trace_metrics(record) -> None:
+def record_trace_metrics(record, run_cost_usd: float = 0.0) -> None:
     global _cache_hits, _cache_total
     if record.agent:
         LATENCY_PER_AGENT.labels(agent=record.agent).observe(record.latency_ms)
 
-    if record.kind == "verdict" or "verdict" in (record.agent or "").lower():
-        COST_PER_VERDICT.observe(record.cost_usd)
+    if record.tool == "verdict_computed":
+        COST_PER_VERDICT.observe(run_cost_usd)
+    if record.tool == "approval_required":
+        APPROVAL_COUNT.inc()
 
     _cache_total += 1
     if record.cache_hit:

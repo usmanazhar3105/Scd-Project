@@ -23,7 +23,8 @@ class Settings(BaseSettings):
         str(Path(__file__).resolve().parent.parent.parent.parent / "rubrics"),
     )
 
-    SCORING_MODEL: str = "scoring-model-v1"
+    KB_TIMEOUT_SECONDS: float = 15.0
+    SCORER_TIMEOUT_SECONDS: float = 25.0
 
 
 settings = Settings()

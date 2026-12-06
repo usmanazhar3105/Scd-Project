@@ -9,6 +9,7 @@ from src.models.enums import (
 )
 from src.models.idea import Idea, IdeaVersion
 from src.models.profile import Profile
+from src.models.run import Run
 from src.models.trace import TraceIndex
 from src.models.user import User
 from src.models.verdict import DimensionScore, Verdict
@@ -16,6 +17,7 @@ from src.models.verdict import DimensionScore, Verdict
 __all__ = [
     "User",
     "Profile",
+    "Run",
     "Idea",
     "IdeaVersion",
     "Verdict",

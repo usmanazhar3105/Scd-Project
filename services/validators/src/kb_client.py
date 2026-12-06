@@ -8,6 +8,10 @@ from src.config import settings
 logger = logging.getLogger("validators_kb_client")
 
 
+class KBError(RuntimeError):
+    """The knowledge base could not answer. This is not the same as no evidence."""
+
+
 class KBClient:
     def __init__(self) -> None:
         self.kb_url = settings.KB_SERVICE_URL.rstrip("/")
@@ -19,26 +23,26 @@ class KBClient:
         top_k: int = 10,
     ) -> list[dict[str, Any]]:
         """
-        Search KB service via POST /search.
-        Returns list of evidence items: { evidence_id, card_id, quote, source, url, retrieved_at }
+        Search M6. If a niche filter finds nothing, search again without it.
         """
-        payload: dict[str, Any] = {
-            "query": query,
-            "top_k": top_k,
-        }
+        items = await self._search(query, niche, top_k)
+        if not items and niche:
+            items = await self._search(query, None, top_k)
+        return items
+
+    async def _search(
+        self, query: str, niche: str | None, top_k: int
+    ) -> list[dict[str, Any]]:
+        payload: dict[str, Any] = {"query": query[:1000], "top_k": top_k}
         if niche:
             payload["filters"] = {"niche": niche}
-
         try:
-            async with httpx.AsyncClient(timeout=3.0) as client:
+            async with httpx.AsyncClient(timeout=settings.KB_TIMEOUT_SECONDS) as client:
                 res = await client.post(f"{self.kb_url}/search", json=payload)
-                if res.status_code == 200:
-                    data = res.json()
-                    return data.get("evidence", [])
-        except Exception as exc:
-            logger.debug(f"KB search request failed at {self.kb_url}: {exc}")
-
-        return []
+                res.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise KBError(f"Knowledge base search failed: {exc}") from exc
+        return res.json().get("evidence", [])
 
 
 kb_client = KBClient()

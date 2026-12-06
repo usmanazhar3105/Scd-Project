@@ -1,290 +1,222 @@
 import pytest
 
-# ---------------------------------------------------------------------------
-# /health and /ready
-# ---------------------------------------------------------------------------
+
+async def post(client, body, path="/verdict"):
+    response = await client.post(path, json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
 
 
-@pytest.mark.asyncio
-async def test_health(client):
-    r = await client.get("/health")
-    assert r.status_code == 200
-    assert r.json()["status"] == "ok"
-    assert r.json()["service"] == "verdict"
-
-
-@pytest.mark.asyncio
-async def test_ready(client):
-    r = await client.get("/ready")
-    assert r.status_code == 200
-    data = r.json()
-    assert data["status"] == "ready"
+async def test_health_and_ready(client):
+    assert (await client.get("/health")).json()["service"] == "verdict"
+    data = (await client.get("/ready")).json()
     assert "startup" in data["presets_available"]
+    assert data["weights_version"] == "2.0.0"
 
 
-# ---------------------------------------------------------------------------
-# Hard gate: Evidence gate
-# ---------------------------------------------------------------------------
+# --- Worked example from section 5.4 of the manual ---
+
+WORKED_EXAMPLE = {
+    "demand_pain": 3.5,
+    "competition": 2.0,
+    "differentiation": 3.0,
+    "feasibility": 4.0,
+    "risk": 3.5,
+    "learning": 4.5,
+}
 
 
-@pytest.mark.asyncio
-async def test_evidence_gate_too_few_sources(client, make_scores):
-    # Only 1 source prefix → gate fails
-    scores = [
-        {
-            "dimension": dim,
-            "score": 4.0,
-            "confidence": 0.9,
-            "evidence_ids": ["hn-001"],  # all same source
-            "reason": "",
-        }
-        for dim in ["demand_pain", "competition", "feasibility", "risk", "differentiation", "learning"]
-    ]
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-ev-gate", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] == "INSUFFICIENT_EVIDENCE"
-    assert "INSUFFICIENT_EVIDENCE" in data["gate_failed"]
-
-
-# ---------------------------------------------------------------------------
-# Hard gate: Feasibility gate
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_feasibility_gate(client, make_scores):
-    scores = make_scores({"feasibility": 1.0})
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-feas-gate", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] == "NO-GO"
-    assert "hours_gap" in data["gate_failed"]
-
-
-# ---------------------------------------------------------------------------
-# Hard gate: Risk gate (score == 0)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_risk_gate(client, make_scores):
-    scores = make_scores({"risk": 0.0})
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-risk-gate", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] == "NO-GO"
-    assert "blocker" in data["gate_failed"]
-
-
-# ---------------------------------------------------------------------------
-# Hard gate: Duplicate gate
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_duplicate_gate(client, make_scores):
-    scores = make_scores({"competition": 1.0, "differentiation": 2.0})
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-dup-gate", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] == "NO-GO"
-    assert "duplicate" in data["gate_failed"]
-
-
-# ---------------------------------------------------------------------------
-# Threshold verdicts
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_verdict_go(client, make_scores):
-    # High scores across all dims → GO
-    scores = make_scores({
-        "demand_pain": 5.0,
-        "competition": 4.5,
-        "feasibility": 4.5,
-        "risk": 4.5,
-        "differentiation": 5.0,
-        "learning": 4.5,
-    })
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-go", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
+async def test_worked_example_is_borderline_go(client, make_request):
+    data = await post(client, make_request(WORKED_EXAMPLE, goal="portfolio"))
     assert data["verdict"] == "GO"
-    assert data["score"] >= 70.0
+    assert data["score"] == 70.5
+    assert data["stability"] == "BORDERLINE"
+    assert any("weight of feasibility x0.8 gives PIVOT" in f for f in data["sensitivity"]["flips"])
+    assert data["sensitivity"]["runs"] == 14
 
 
-@pytest.mark.asyncio
-async def test_verdict_no_go(client, make_scores):
-    # Very low scores → NO-GO
-    scores = make_scores({
-        "demand_pain": 2.0,
-        "competition": 2.0,
-        "feasibility": 2.0,
-        "risk": 2.0,
-        "differentiation": 2.0,
-        "learning": 2.0,
-    })
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-no-go", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] in ("NO-GO", "PIVOT")
+async def test_worked_example_suggests_a_stable_go(client, make_request):
+    data = await post(client, make_request(WORKED_EXAMPLE, goal="portfolio"))
+    competition = [s for s in data["what_would_make_go"] if s["dimension"] == "competition"]
+    assert competition[0]["target_score"] == 3.0
+    assert competition[0]["new_score"] == 73.5
+    assert competition[0]["new_verdict"] == "GO"
 
 
-@pytest.mark.asyncio
-async def test_verdict_pivot(client, make_scores):
-    # Mid-range scores → PIVOT (between T_no=50 and T_go=70)
-    scores = make_scores({
-        "demand_pain": 3.5,
-        "competition": 3.0,
-        "feasibility": 3.0,
-        "risk": 3.0,
-        "differentiation": 3.0,
-        "learning": 3.0,
-    })
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-pivot", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] in ("PIVOT", "NO-GO")
+async def test_response_carries_gates_weights_thresholds_versions(client, make_request):
+    data = await post(client, make_request(goal="course_project", run_id="run_9"))
+    assert data["run_id"] == "run_9"
+    assert data["gates"] == {
+        "evidence": "pass",
+        "feasibility": "not_checked",
+        "risk": "pass",
+        "duplicate": "pass",
+    }
+    assert data["weights"]["feasibility"] == 35
+    assert sum(data["weights"].values()) == pytest.approx(100)
+    assert data["thresholds"] == {"T_go": 70, "T_no": 50, "floor": 1.5}
+    assert data["versions"]["engine"] == "m11@v2"
+    assert len(data["scores"]) == 6
 
 
-# ---------------------------------------------------------------------------
-# Confidence gate
-# ---------------------------------------------------------------------------
+async def test_same_input_gives_same_output(client, make_request):
+    body = make_request(WORKED_EXAMPLE, goal="portfolio")
+    first = await post(client, body)
+    second = await post(client, body)
+    assert first == second
 
 
-@pytest.mark.asyncio
-async def test_low_confidence_gives_insufficient_evidence(client, make_scores):
-    # Low confidence and no sources → LOW_CONFIDENCE gate
-    scores = [
-        {
-            "dimension": dim,
-            "score": 4.0,
-            "confidence": 0.1,  # very low
-            "evidence_ids": ["hn-001", "gh-002", "re-003"],
-            "reason": "",
-        }
-        for dim in ["demand_pain", "competition", "feasibility", "risk", "differentiation", "learning"]
+# --- Evidence gate ---
+
+
+async def test_evidence_gate_counts_sources_not_id_prefixes(client, make_request):
+    same_page = [
+        {"evidence_id": f"{prefix}-1", "source": "hackernews", "url": "https://one"}
+        for prefix in ("hn", "gh", "re")
     ]
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-conf", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
+    data = await post(client, make_request(evidence=same_page))
+    assert data["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert data["gates"]["evidence"] == "fail"
+    assert "1 independent source" in data["missing"][0]
+
+
+async def test_evidence_gate_needs_two_platforms(client, make_request):
+    one_platform = [
+        {"evidence_id": f"card_{i}#c0", "source": "hackernews", "url": f"https://{i}"}
+        for i in range(4)
+    ]
+    data = await post(client, make_request(evidence=one_platform))
+    assert data["verdict"] == "INSUFFICIENT_EVIDENCE"
+
+
+async def test_evidence_gate_ignores_uncited_items(client, make_request):
+    body = make_request()
+    for score in body["scores"]:
+        score["evidence_ids"] = ["card_a#c0"]
+    assert (await post(client, body))["verdict"] == "INSUFFICIENT_EVIDENCE"
+
+
+async def test_unscored_dimension_gives_insufficient_evidence(client, make_request):
+    data = await post(client, make_request({"competition": None}))
+    assert data["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert "No evidence to score competition." in data["missing"]
+
+
+# --- Other gates ---
+
+
+async def test_feasibility_gate_states_the_hours_gap(client, make_request):
+    body = make_request(features={"feasibility": {"estimated_effort_hours": 120}})
+    body["profile"] = {"goal": "startup", "hours_per_week": 1, "weeks_available": 12}
+    data = await post(client, body)
+    assert data["verdict"] == "NO-GO"
+    assert data["gate_failed"] == "NO-GO:hours_gap"
+    assert "gap is 108 hours" in data["reason"]
+
+
+async def test_feasibility_gate_counts_the_whole_team(client, make_request):
+    body = make_request(features={"feasibility": {"estimated_effort_hours": 400}})
+    body["profile"] = {"goal": "startup", "hours_per_week": 20, "weeks_available": 12, "team_size": 2}
+    assert (await post(client, body))["gates"]["feasibility"] == "pass"
+
+
+async def test_risk_gate_names_the_blocker(client, make_request):
+    data = await post(
+        client, make_request(features={"risk": {"blocker": "scrapes private data"}})
     )
-    assert r.status_code == 200
-    data = r.json()
-    # With confidence ~0.1*0.7 + small source factor, should trigger low-confidence gate
-    assert data["verdict"] == "INSUFFICIENT_EVIDENCE" or data["confidence"] < 0.5
+    assert data["verdict"] == "NO-GO"
+    assert data["gate_failed"] == "NO-GO:blocker"
+    assert "scrapes private data" in data["reason"]
 
 
-# ---------------------------------------------------------------------------
-# Sensitivity
-# ---------------------------------------------------------------------------
+async def test_risk_gate_on_zero_score(client, make_request):
+    data = await post(client, make_request({"risk": 0.0}))
+    assert data["gate_failed"] == "NO-GO:blocker"
 
 
-@pytest.mark.asyncio
-async def test_sensitivity_field_present(client, make_scores):
-    scores = make_scores()
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-sens", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
+async def test_duplicate_gate_names_the_product(client, make_request):
+    body = make_request(
+        {"differentiation": 2.5},
+        features={"competition": {"duplicate_product": "ExampleApp"}},
     )
-    assert r.status_code == 200
-    data = r.json()
-    assert "sensitivity" in data
-    assert data["sensitivity"]["stability"] in ("STABLE", "BORDERLINE")
+    data = await post(client, body)
+    assert data["gate_failed"] == "NO-GO:duplicate"
+    assert "ExampleApp" in data["reason"]
 
 
-# ---------------------------------------------------------------------------
-# What-would-make-GO
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_what_would_make_go_returned_for_pivot(client, make_scores):
-    # Scores that likely produce PIVOT — check wwmg list
-    scores = make_scores({
-        "demand_pain": 3.0,
-        "competition": 3.0,
-        "feasibility": 3.0,
-        "risk": 3.0,
-        "differentiation": 3.0,
-        "learning": 3.0,
-    })
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": "test-wwmg", "version": "1.0", "scores": scores, "profile": {"goal": "startup"}},
+async def test_duplicate_allowed_with_differentiation_three(client, make_request):
+    body = make_request(
+        {"differentiation": 3.0},
+        features={"competition": {"duplicate_product": "ExampleApp"}},
     )
-    assert r.status_code == 200
-    data = r.json()
-    assert isinstance(data["what_would_make_go"], list)
+    assert (await post(client, body))["gates"]["duplicate"] == "pass"
 
 
-# ---------------------------------------------------------------------------
-# /whatif
-# ---------------------------------------------------------------------------
+async def test_low_confidence_gives_insufficient_evidence(client, make_request):
+    data = await post(client, make_request(confidence=0.1))
+    assert data["verdict"] == "INSUFFICIENT_EVIDENCE"
+    assert data["gate_failed"] == "LOW_CONFIDENCE"
 
 
-@pytest.mark.asyncio
-async def test_whatif_endpoint(client, make_scores):
-    scores = make_scores({
-        "demand_pain": 3.0,
-        "competition": 3.0,
-        "feasibility": 3.0,
-        "risk": 3.0,
-        "differentiation": 3.0,
-        "learning": 3.0,
-    })
-    r = await client.post(
-        "/whatif",
-        json={
-            "idea_id": "test-whatif",
-            "version": "1.0",
-            "scores": scores,
-            "profile": {"goal": "startup"},
-            "changes": {"demand_pain": 5.0, "differentiation": 5.0},
-        },
-    )
-    assert r.status_code == 200
-    data = r.json()
-    # With demand_pain and differentiation bumped to 5.0, score should be higher
-    assert data["score"] > 0
+# --- Thresholds and floor ---
 
 
-# ---------------------------------------------------------------------------
-# Different profiles
-# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    ("score", "expected"),
+    [(3.5, "GO"), (3.4, "PIVOT"), (2.5, "PIVOT"), (2.4, "NO-GO")],
+)
+async def test_threshold_edges(client, make_request, score, expected):
+    scores = dict.fromkeys(WORKED_EXAMPLE, score)
+    assert (await post(client, make_request(scores)))["verdict"] == expected
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("goal", ["startup", "portfolio", "course_project"])
-async def test_all_profiles(client, make_scores, goal):
-    scores = make_scores()
-    r = await client.post(
-        "/verdict",
-        json={"idea_id": f"test-{goal}", "version": "1.0", "scores": scores, "profile": {"goal": goal}},
-    )
-    assert r.status_code == 200
-    data = r.json()
-    assert data["verdict"] in ("GO", "PIVOT", "NO-GO", "INSUFFICIENT_EVIDENCE")
+async def test_floor_breach_gives_pivot_and_names_dimension(client, make_request):
+    scores = dict.fromkeys(WORKED_EXAMPLE, 5.0) | {"competition": 1.0}
+    data = await post(client, make_request(scores))
+    assert data["verdict"] == "PIVOT"
+    assert data["weakest_dimension"] == "competition"
+
+
+async def test_floor_does_not_apply_to_learning(client, make_request):
+    scores = dict.fromkeys(WORKED_EXAMPLE, 5.0) | {"learning": 0.5}
+    assert (await post(client, make_request(scores)))["verdict"] == "GO"
+
+
+async def test_stable_go_needs_no_suggestion(client, make_request):
+    data = await post(client, make_request(dict.fromkeys(WORKED_EXAMPLE, 5.0)))
+    assert data["stability"] == "STABLE"
+    assert data["what_would_make_go"] == []
+
+
+# --- Challenge penalty ---
+
+
+async def test_accepted_objections_lower_score_and_confidence(client, make_request):
+    objection = {"dimension": "competition", "accepted": True}
+    body = make_request(objections=[objection] * 3)
+    data = await post(client, body)
+    competition = next(s for s in data["scores"] if s["dimension"] == "competition")
+    assert competition["score"] == 2.5  # at most 1.0 off
+    assert competition["confidence"] == pytest.approx(0.55)
+
+
+async def test_rejected_objection_changes_nothing(client, make_request):
+    body = make_request(objections=[{"dimension": "competition", "accepted": False}])
+    assert await post(client, body) == await post(client, make_request())
+
+
+# --- What-if ---
+
+
+async def test_whatif_applies_changes(client, make_request):
+    body = make_request(dict.fromkeys(WORKED_EXAMPLE, 3.0), changes={"demand_pain": 5.0})
+    body["version"] = 2
+    data = await post(client, body, "/whatif")
+    assert data["version"] == 2
+    assert data["score"] == 70.0
+    assert data["verdict"] == "GO"
+
+
+async def test_whatif_rejects_out_of_range_score(client, make_request):
+    body = make_request(changes={"risk": 9})
+    assert (await client.post("/whatif", json=body)).status_code == 422
