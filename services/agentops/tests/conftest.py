@@ -1,6 +1,8 @@
+import asyncio
 import sys
 from pathlib import Path
 
+import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -25,6 +27,14 @@ test_engine = create_async_engine(
     poolclass=StaticPool,
 )
 TestingSessionLocal = async_sessionmaker(test_engine, class_=AsyncSession, expire_on_commit=False)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def close_engine_after_tests():
+    # The StaticPool keeps one aiosqlite connection, and its thread keeps Python
+    # alive after the last test. Close it, or pytest never exits (seen on CI).
+    yield
+    asyncio.run(test_engine.dispose())
 
 
 @pytest_asyncio.fixture(autouse=True)

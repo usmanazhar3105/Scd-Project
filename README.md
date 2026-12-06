@@ -144,7 +144,7 @@ Weights and thresholds are in [`config/weights.json`](config/weights.json). Rubr
 
 ## Continuous Integration & Branch Protection
 
-All contributions targeting the `main` branch must pass the **PR Checks** workflow defined in [`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml).
+Every pull request to `main`, and every commit on `main`, runs the **CI** workflow defined in [`.github/workflows/pr-checks.yml`](.github/workflows/pr-checks.yml).
 
 ### Required Status Checks
 

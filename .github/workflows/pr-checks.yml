@@ -1,13 +1,20 @@
-name: PR Checks
+name: CI
 
+# Pull requests are checked before merge; main is checked again after every merge,
+# so the status of main itself is always visible.
 on:
   pull_request:
     branches:
       - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A new push to a PR replaces its older run. Every commit on main keeps its own run.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lint-and-type:
@@ -92,7 +99,9 @@ jobs:
 
       - name: Run tests
         working-directory: ${{ matrix.path }}
-        run: python -m pytest . -q
+        # A stuck test prints every thread's stack after 60 s; the step stops after 10 min.
+        timeout-minutes: 10
+        run: python -m pytest . -v -o faulthandler_timeout=60
 
   ui-tests:
     name: UI Component Tests & Build

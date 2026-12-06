@@ -1,0 +1,226 @@
+name: CD
+
+# Every commit on main: build and push the images, deploy the whole stack to a
+# throwaway Kubernetes cluster (kind) and check it there. This is the same
+# Build, Push, Deploy and Smoke as the Jenkinsfile, plus the runbook demo:
+# NetworkPolicy, kubectl top, and a rollout with an undo. The log is the evidence.
+on:
+  push:
+    branches:
+      - main
+      - fix/ci-trivy-k8s   # TEMPORARY: test before merge, remove before merging
+  workflow_dispatch:
+
+concurrency:
+  group: cd-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+  NAMESPACE: idea-validator
+
+jobs:
+  build-push:
+    name: Build & Push (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      # Every image reports its own result.
+      fail-fast: false
+      matrix:
+        service: [gateway, ui, orchestrator, scouts, tools, kb, analyst, ideation, validators, scorer, verdict, critic, agentops, ingestion]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push
+        run: |
+          set -e
+          dir=services/${{ matrix.service }}
+          [ -d "$dir" ] || dir=jobs/${{ matrix.service }}
+          image=$REGISTRY/idea-validator-${{ matrix.service }}:${{ github.sha }}
+          # The source label links the package to this repository, which lets this workflow write to it.
+          docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$image" "$dir"
+          # The registry can refuse the first push to a package while it is being created.
+          for attempt in 1 2 3; do
+            docker push "$image" && exit 0
+            echo "Push attempt $attempt failed; retrying."; sleep $((attempt * 15))
+          done
+          exit 1
+
+  deploy:
+    name: Deploy to Kubernetes & verify
+    needs: build-push
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Create the cluster (kind, with Calico so NetworkPolicy is enforced)
+        run: |
+          set -e
+          cat > kind.yaml <<'EOF'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          networking:
+            disableDefaultCNI: true
+            podSubnet: 192.168.0.0/16
+          EOF
+          curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
+          chmod +x kind && sudo mv kind /usr/local/bin/kind
+          kind create cluster --name cd --config kind.yaml --wait 0s
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.29.1/manifests/calico.yaml
+          kubectl rollout status daemonset/calico-node -n kube-system --timeout=300s
+          kubectl wait --for=condition=Ready nodes --all --timeout=300s
+          kubectl get nodes -o wide
+
+      - name: Install metrics-server (for kubectl top and the autoscaler)
+        run: |
+          kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
+          kubectl patch deployment metrics-server -n kube-system --type=json \
+            -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+
+      - name: Load the images built for this commit
+        run: |
+          set -e
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for svc in gateway ui orchestrator scouts tools kb analyst ideation validators scorer verdict critic agentops ingestion; do
+            image=$REGISTRY/idea-validator-$svc:${{ github.sha }}
+            docker pull -q "$image"
+            kind load docker-image "$image" --name cd
+            docker rmi "$image" >/dev/null
+          done
+
+      - name: Create the namespace and the app-secrets Secret
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          CLAUDE_MODEL: ${{ secrets.CLAUDE_MODEL }}
+        run: |
+          set -e
+          kubectl apply -f k8s/namespace.yaml
+          # Random values that live only as long as this cluster. The hosted-model key is optional.
+          kubectl create secret generic app-secrets -n $NAMESPACE \
+            --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 16)" \
+            --from-literal=SECRET_KEY="$(openssl rand -hex 32)" \
+            --from-literal=LLM_API_KEY="$LLM_API_KEY" \
+            --from-literal=LLM_BASE_URL="$LLM_BASE_URL" \
+            --from-literal=CLAUDE_MODEL="$CLAUDE_MODEL"
+
+      - name: Deploy (kubectl apply -k, images pinned to this commit)
+        run: |
+          set -e
+          mkdir -p .cd
+          {
+            echo "apiVersion: kustomize.config.k8s.io/v1beta1"
+            echo "kind: Kustomization"
+            echo "resources:"
+            echo "  - ../"
+            echo "images:"
+            for svc in gateway ui orchestrator scouts tools kb analyst ideation validators scorer verdict critic agentops ingestion; do
+              echo "  - name: idea-validator-$svc"
+              echo "    newName: $REGISTRY/idea-validator-$svc"
+              echo "    newTag: ${{ github.sha }}"
+            done
+          } > .cd/kustomization.yaml
+          kubectl apply -k .cd
+          for set in $(kubectl get statefulsets -n $NAMESPACE -o name); do
+            kubectl rollout status $set -n $NAMESPACE --timeout=600s
+          done
+          for deploy in $(kubectl get deployments -n $NAMESPACE -o name); do
+            kubectl rollout status $deploy -n $NAMESPACE --timeout=600s
+          done
+          kubectl get pods -n $NAMESPACE -o wide
+
+      - name: Smoke test (register, log in, set a profile, start a Validate run)
+        run: |
+          set -e
+          kubectl port-forward -n $NAMESPACE svc/gateway 8000:8000 > /tmp/pf.log 2>&1 &
+          api=http://localhost:8000
+          curl -fsS --retry 10 --retry-delay 3 --retry-all-errors $api/health
+          echo
+          email="smoke_${GITHUB_SHA::7}_${GITHUB_RUN_ID}@example.com"
+          password="Smoke-$(openssl rand -hex 12)"
+          json='Content-Type: application/json'
+          curl -fsS -X POST $api/auth/register -H "$json" -d "{\"email\":\"$email\",\"password\":\"$password\"}" > /dev/null
+          token=$(curl -fsS -X POST $api/auth/login -H "$json" -d "{\"email\":\"$email\",\"password\":\"$password\"}" | jq -r .access_token)
+          [ -n "$token" ] && [ "$token" != null ]
+          curl -fsS -X PUT $api/profile -H "$json" -H "Authorization: Bearer $token" \
+            -d '{"goal":"portfolio","hours_per_week":10,"weeks_available":8}' > /dev/null
+          run=$(curl -fsS -X POST $api/validate -H "$json" -H "Authorization: Bearer $token" \
+            -d '{"title":"Index advisor","description":"Warns developers about queries that run without an index."}')
+          echo "$run"
+          echo "$run" | jq -e .run_id > /dev/null
+          echo "Smoke test passed."
+
+      - name: NetworkPolicy test
+        run: |
+          set -e
+          probe() { kubectl run "$1" -n default --rm -i --restart=Never --image=busybox:1.36 --quiet -- wget -T 5 -qO- "$2"; }
+          py_get() { kubectl exec -n $NAMESPACE "deploy/$1" -- python -c "import urllib.request; urllib.request.urlopen('$2', timeout=5)"; }
+
+          echo "1. Allowed: from outside the namespace to the public gateway."
+          probe np-allowed http://gateway.$NAMESPACE:8000/health
+          echo
+          echo "2. Blocked: from outside the namespace straight to the orchestrator."
+          if probe np-blocked http://orchestrator.$NAMESPACE:8000/health; then
+            echo "FAIL: the orchestrator answered a pod outside the namespace."; exit 1
+          fi
+          echo "   blocked, as intended."
+          echo "3. Allowed: gateway to orchestrator."
+          py_get gateway http://orchestrator:8000/health && echo "   allowed."
+          echo "4. Allowed: the tools service to the internet."
+          py_get tools https://pypi.org && echo "   allowed."
+          echo "5. Blocked: verdict (no internet rule) to the internet."
+          if py_get verdict https://pypi.org 2>/dev/null; then
+            echo "FAIL: verdict reached the internet."; exit 1
+          fi
+          echo "   blocked, as intended."
+          kubectl get networkpolicy -n $NAMESPACE
+
+      - name: kubectl top (measured requests and limits)
+        run: |
+          for i in $(seq 1 30); do
+            kubectl top pods -n $NAMESPACE > /tmp/top.txt 2>/dev/null && break
+            sleep 10
+          done
+          cat /tmp/top.txt
+          kubectl top nodes
+          kubectl get hpa -n $NAMESPACE
+
+      - name: Rollout and undo (gateway)
+        run: |
+          set -e
+          d=deployment/gateway
+          kubectl rollout history $d -n $NAMESPACE
+          echo "Roll out a new revision."
+          kubectl set env $d -n $NAMESPACE RELEASE="${GITHUB_SHA::7}-demo"
+          kubectl rollout status $d -n $NAMESPACE --timeout=300s
+          kubectl rollout history $d -n $NAMESPACE
+          echo "Undo it."
+          kubectl rollout undo $d -n $NAMESPACE
+          kubectl rollout status $d -n $NAMESPACE --timeout=300s
+          kubectl rollout history $d -n $NAMESPACE
+          if kubectl get $d -n $NAMESPACE -o jsonpath='{.spec.template.spec.containers[0].env[*].name}' | grep -qw RELEASE; then
+            echo "FAIL: the undo did not restore the previous revision."; exit 1
+          fi
+          echo "Rolled back to the previous revision."
+
+      - name: State of the cluster
+        if: always()
+        run: |
+          kubectl get all -n $NAMESPACE || true
+          kubectl get events -n $NAMESPACE --sort-by=.lastTimestamp | tail -40 || true
+          for pod in $(kubectl get pods -n $NAMESPACE --no-headers | awk '$3!="Running" && $3!="Completed" {print $1}'); do
+            echo "== $pod"; kubectl describe pod $pod -n $NAMESPACE | tail -25; kubectl logs $pod -n $NAMESPACE --tail=40 || true
+          done
