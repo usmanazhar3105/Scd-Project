@@ -18,5 +18,10 @@ WORKDIR /app
 COPY --from=build /install /usr/local
 COPY src/ ./src/
 USER app
+# Bake the reranker into the image. In Kubernetes the NetworkPolicy gives kb no
+# internet access, so a download at start would hang and the probes would restart it.
+ENV HF_HOME=/home/app/.cache/huggingface
+RUN python -c "from sentence_transformers import CrossEncoder; CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
+ENV HF_HUB_OFFLINE=1
 EXPOSE 8000
 CMD ["uvicorn", "src.main:app", "--host", "0.0.0.0", "--port", "8000"]
