@@ -147,7 +147,7 @@ jobs:
         run: |
           set -o pipefail
           docker exec jenkins java -jar /tmp/cli.jar -s http://localhost:8080/ -webSocket \
-            build idea-validator -s -v 2>&1 | tee evidence/build2.log
+            build idea-validator -s -v -p TEST_CLUSTER=true 2>&1 | tee evidence/build2.log
           kubectl get pods -n $NAMESPACE -o wide
 
       - name: Collect the evidence (pods, NetworkPolicy, kubectl top, drift)

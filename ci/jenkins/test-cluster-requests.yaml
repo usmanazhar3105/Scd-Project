@@ -1,0 +1,22 @@
+# Appended to the kustomization only when the Jenkins parameter TEST_CLUSTER is true.
+# The throwaway cluster in a GitHub runner has 2 CPUs, less than the stack requests,
+# so there every container asks for less. Limits stay as written; k8s/ is not changed.
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 20m, memory: 64Mi}
+  - target:
+      kind: StatefulSet
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/resources/requests
+        value: {cpu: 20m, memory: 64Mi}
+  - target:
+      kind: CronJob
+    patch: |-
+      - op: add
+        path: /spec/jobTemplate/spec/template/spec/containers/0/resources/requests
+        value: {cpu: 20m, memory: 64Mi}

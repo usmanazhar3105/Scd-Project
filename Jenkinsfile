@@ -73,6 +73,7 @@ pipeline {
         booleanParam(name: 'RUN_EVAL', defaultValue: false, description: 'Run the evaluation Job now')
         string(name: 'REGISTRY', defaultValue: 'ghcr.io/usmanazhar3105', description: 'Registry host and namespace for the images')
         string(name: 'APP_URL', defaultValue: 'http://localhost', description: 'Address of the Ingress of the test cluster')
+        booleanParam(name: 'TEST_CLUSTER', defaultValue: false, description: 'Small test cluster only: lower the CPU and memory requests')
     }
 
     environment {
@@ -134,6 +135,10 @@ pipeline {
                     set -e
                     rm -rf .deploy && mkdir .deploy
                     cp -r k8s config rubrics jobs eval kustomization.yaml .deploy/
+                    if [ "$TEST_CLUSTER" = "true" ]; then
+                        echo "Test cluster: lowering the requests (ci/jenkins/test-cluster-requests.yaml)."
+                        cat ci/jenkins/test-cluster-requests.yaml >> .deploy/kustomization.yaml
+                    fi
                     for svc in $SERVICES; do
                         sed -i "/name: idea-validator-$svc$/{n;s|newTag: .*|newName: $REGISTRY_HOST/idea-validator-$svc\\n    newTag: $SHORT_SHA|}" .deploy/kustomization.yaml
                     done
