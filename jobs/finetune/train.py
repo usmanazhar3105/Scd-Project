@@ -3,7 +3,11 @@
     pip install -r requirements.txt
     python train.py
 
-Writes output/adapter, output/merged and training_log.json (the measured losses).
+Writes output/adapter (with its checkpoint), output/merged and training_log.json.
+
+The settings below are the ones used for the adapter in output/adapter (run of
+2026-12-01). They were read back from that run's training_args.bin and
+trainer_state.json, so running this again reproduces the same setup.
 """
 
 import json
@@ -16,50 +20,73 @@ from transformers import AutoTokenizer
 from trl import SFTConfig, SFTTrainer
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
 OUTPUT_DIR = BASE_DIR / "output"
 LOG_FILE = BASE_DIR / "training_log.json"
 
 CONFIG = {
-    # 1.5B parameters: inside the required 1B to 3B range.
-    "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+    # About 3.8B parameters. This is above the 1B to 3B range; the report says so.
+    "base_model": "unsloth/Phi-3-mini-4k-instruct",
     "lora_r": 16,
     "lora_alpha": 32,
     "lora_dropout": 0.05,
+    "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"],
     "learning_rate": 2e-4,
+    "lr_scheduler_type": "linear",
+    "warmup_steps": 0,
+    "weight_decay": 0.0,
     "epochs": 3,
     "batch_size": 4,
+    "eval_batch_size": 8,
     "gradient_accumulation_steps": 2,
-    "max_seq_length": 2048,
+    "gradient_checkpointing": True,
+    "max_length": 1024,
+    "logging_steps": 10,
+    "seed": 42,
 }
 
 
 def main() -> None:
-    data = load_dataset("json", data_files=str(BASE_DIR / "data" / "train.jsonl"), split="train")
-    # Validation comes from the training ideas. The hand-checked test set stays unseen.
-    parts = data.select_columns(["messages"]).train_test_split(test_size=0.1, seed=42)
+    # All of train.jsonl is used for training. test.jsonl is the validation set:
+    # its loss is reported each epoch, but it is never trained on and no
+    # checkpoint is chosen by it.
+    data = load_dataset(
+        "json",
+        data_files={"train": str(DATA_DIR / "train.jsonl"), "test": str(DATA_DIR / "test.jsonl")},
+    )
+    train_set = data["train"].select_columns(["messages"])
+    eval_set = data["test"].select_columns(["messages"])
 
     tokenizer = AutoTokenizer.from_pretrained(CONFIG["base_model"])
     trainer = SFTTrainer(
         model=CONFIG["base_model"],
-        tokenizer=tokenizer,
-        train_dataset=parts["train"],
-        eval_dataset=parts["test"],
+        processing_class=tokenizer,
+        train_dataset=train_set,
+        eval_dataset=eval_set,
         peft_config=LoraConfig(
             r=CONFIG["lora_r"],
             lora_alpha=CONFIG["lora_alpha"],
             lora_dropout=CONFIG["lora_dropout"],
+            target_modules=CONFIG["target_modules"],
             task_type="CAUSAL_LM",
         ),
         args=SFTConfig(
-            output_dir=str(OUTPUT_DIR / "checkpoints"),
+            output_dir=str(OUTPUT_DIR / "adapter"),
             num_train_epochs=CONFIG["epochs"],
             per_device_train_batch_size=CONFIG["batch_size"],
+            per_device_eval_batch_size=CONFIG["eval_batch_size"],
             gradient_accumulation_steps=CONFIG["gradient_accumulation_steps"],
+            gradient_checkpointing=CONFIG["gradient_checkpointing"],
             learning_rate=CONFIG["learning_rate"],
-            max_seq_length=CONFIG["max_seq_length"],
-            logging_strategy="epoch",
+            lr_scheduler_type=CONFIG["lr_scheduler_type"],
+            warmup_steps=CONFIG["warmup_steps"],
+            weight_decay=CONFIG["weight_decay"],
+            max_length=CONFIG["max_length"],
+            logging_steps=CONFIG["logging_steps"],
             eval_strategy="epoch",
-            save_strategy="no",
+            save_strategy="epoch",
+            save_total_limit=1,
+            seed=CONFIG["seed"],
             report_to="none",
         ),
     )
@@ -75,8 +102,9 @@ def main() -> None:
             {
                 "completed_at": datetime.now(UTC).isoformat(),
                 "config": CONFIG,
-                "train_samples": len(parts["train"]),
-                "validation_samples": len(parts["test"]),
+                "train_samples": len(train_set),
+                "validation_samples": len(eval_set),
+                "global_step": trainer.state.global_step,
                 "log_history": trainer.state.log_history,
             },
             indent=2,
