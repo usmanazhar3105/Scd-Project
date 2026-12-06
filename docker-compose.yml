@@ -45,6 +45,7 @@ services:
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
       - REDIS_URL=redis://redis:6379/0
       - ORCHESTRATOR_URL=http://orchestrator:8000
+      - AGENTOPS_URL=http://agentops:8000
     depends_on:
       postgres:
         condition: service_healthy
@@ -183,6 +184,11 @@ services:
       - .env
     volumes:
       - ./rubrics:/app/rubrics:ro
+      - ./jobs/finetune/data:/data
+    environment:
+      - RUBRICS_DIR=/app/rubrics
+      # Set to /data/draft.jsonl while building the dataset.
+      - SCORER_CAPTURE_PATH=${SCORER_CAPTURE_PATH:-}
     healthcheck:
       test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8000/health\")'"]
       interval: 10s
@@ -203,6 +209,9 @@ services:
       - KB_SERVICE_URL=http://kb:8000
       - SCORER_SERVICE_URL=http://scorer:8000
       - AGENTOPS_URL=http://agentops:8000
+      - RUBRICS_DIR=/app/rubrics
+    volumes:
+      - ./rubrics:/app/rubrics:ro
     depends_on:
       kb:
         condition: service_healthy
@@ -226,6 +235,7 @@ services:
       - .env
     environment:
       - KB_SERVICE_URL=http://kb:8000
+      - AGENTOPS_URL=http://agentops:8000
     depends_on:
       kb:
         condition: service_healthy
@@ -245,6 +255,8 @@ services:
       - "8008:8000"
     env_file:
       - .env
+    environment:
+      - WEIGHTS_PATH=/app/config/weights.json
     volumes:
       - ./config:/app/config:ro
     healthcheck:
@@ -264,6 +276,7 @@ services:
     env_file:
       - .env
     environment:
+      - TRACES_DIR=/tmp/traces
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
       - REDIS_URL=redis://redis:6379/0
     depends_on:
@@ -295,6 +308,9 @@ services:
       - VERDICT_URL=http://verdict:8000
       - CRITIC_URL=http://critic:8000
       - AGENTOPS_URL=http://agentops:8000
+      - KB_URL=http://kb:8000
+      - SCOUTS_URL=http://scouts:8000
+      - REDIS_URL=redis://redis:6379/0
     depends_on:
       agentops:
         condition: service_healthy
@@ -319,9 +335,30 @@ services:
     container_name: idea-validator-ui
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "3000:8080"
+    environment:
+      - API_URL=${API_URL:-http://localhost:8000}
     depends_on:
       gateway:
+        condition: service_healthy
+
+  # Bulk load of idea cards. Run it with: docker compose run --rm ingestion
+  ingestion:
+    build:
+      context: ./jobs/ingestion
+      dockerfile: Dockerfile
+    profiles: ["jobs"]
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-idea_validator}
+      - REDIS_URL=redis://redis:6379/0
+      - TOOLS_SERVICE_URL=http://tools:8000
+      - AGENTOPS_URL=http://agentops:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+      tools:
         condition: service_healthy
 
 volumes:

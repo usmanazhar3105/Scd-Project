@@ -1,8 +1,11 @@
 id: demand_pain
 name: "Demand and Pain Point Assessment"
-version: "1.0.0"
+version: "1.1.0"
 description: "Rubric to assess market demand, problem depth, urgency, and customer willingness to pay."
 category: "market_validation"
+
+features: [n_sources, n_platforms, complaint_count]
+output_schema: [score, confidence, evidence_ids, reason]
 
 anchors:
   0:

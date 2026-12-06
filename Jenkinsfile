@@ -69,12 +69,17 @@ pipeline {
         pollSCM('H/2 * * * *')
     }
 
+    parameters {
+        booleanParam(name: 'RUN_EVAL', defaultValue: false, description: 'Run the evaluation Job now')
+    }
+
     environment {
         NAMESPACE = 'idea-validator'
-        GATEWAY_URL = 'http://localhost:8000'
-        VERDICT_URL = 'http://localhost:8008'
+        // The ingress address of the test cluster.
+        APP_URL = 'http://localhost'
         // Docker registry credential configured in Jenkins Credentials store
         REGISTRY_CRED = credentials('REGISTRY_URL') // Provides REGISTRY_CRED_USR and REGISTRY_CRED_PSW
+        // The registry namespace, for example a Docker Hub user name.
         REGISTRY_HOST = "${REGISTRY_CRED_USR}"
     }
 
@@ -92,167 +97,98 @@ pipeline {
 
         stage('Build') {
             steps {
-                echo "Building Docker container images for all services with tag ${SHORT_SHA}..."
                 script {
-                    def services = [
-                        'gateway', 'ui', 'orchestrator', 'scouts', 'tools',
-                        'kb', 'analyst', 'ideation', 'validators', 'scorer',
-                        'verdict', 'critic', 'agentops'
-                    ]
-
-                    for (svc in services) {
-                        echo "--> Building ${svc}:${SHORT_SHA}"
-                        sh """
-                            docker build \
-                              -t ${REGISTRY_HOST}/idea-validator-${svc}:${SHORT_SHA} \
-                              -t ${REGISTRY_HOST}/idea-validator-${svc}:latest \
-                              ./services/${svc}
-                        """
-                    }
+                    env.SERVICES = 'gateway ui orchestrator scouts tools kb analyst ideation validators scorer verdict critic agentops ingestion'
                 }
+                sh '''
+                    set -e
+                    for svc in $SERVICES; do
+                        dir=services/$svc
+                        [ -d "$dir" ] || dir=jobs/$svc
+                        docker build -t $REGISTRY_HOST/idea-validator-$svc:$SHORT_SHA "$dir"
+                    done
+                '''
             }
         }
 
         stage('Push') {
             steps {
-                echo "Pushing images to registry ${REGISTRY_HOST}..."
-                script {
-                    sh "echo '${REGISTRY_CRED_PSW}' | docker login ${REGISTRY_HOST} -u '${REGISTRY_CRED_USR}' --password-stdin"
-
-                    def services = [
-                        'gateway', 'ui', 'orchestrator', 'scouts', 'tools',
-                        'kb', 'analyst', 'ideation', 'validators', 'scorer',
-                        'verdict', 'critic', 'agentops'
-                    ]
-
-                    for (svc in services) {
-                        echo "--> Pushing ${svc}:${SHORT_SHA}"
-                        sh """
-                            docker push ${REGISTRY_HOST}/idea-validator-${svc}:${SHORT_SHA}
-                            docker push ${REGISTRY_HOST}/idea-validator-${svc}:latest
-                        """
-                    }
-                }
+                // Single quotes: the shell reads the secret, Groovy never puts it in the command text.
+                sh '''
+                    set -e
+                    echo "$REGISTRY_CRED_PSW" | docker login "$REGISTRY_HOST" -u "$REGISTRY_CRED_USR" --password-stdin
+                    for svc in $SERVICES; do
+                        docker push $REGISTRY_HOST/idea-validator-$svc:$SHORT_SHA
+                    done
+                '''
             }
         }
 
         stage('Deploy') {
             steps {
-                echo "Deploying updated images to Kubernetes namespace: ${NAMESPACE}..."
-                script {
-                    def services = [
-                        'gateway', 'ui', 'orchestrator',
-                        'kb', 'analyst', 'ideation', 'validators', 'scorer',
-                        'verdict', 'critic', 'agentops'
-                    ]
-
-                    for (svc in services) {
-                        sh """
-                            kubectl set image deployment/${svc} \
-                              ${svc}=${REGISTRY_HOST}/idea-validator-${svc}:${SHORT_SHA} \
-                              -n ${NAMESPACE} --record || true
-                        """
-                    }
-
-                    // Await rolling update completion
-                    echo "Waiting for rolling updates to complete..."
-                    for (svc in ['gateway', 'verdict', 'kb']) {
-                        sh "kubectl rollout status deployment/${svc} -n ${NAMESPACE} --timeout=120s || true"
-                    }
-                }
+                // The app-secrets Secret is created once by hand, never from the repository.
+                sh '''
+                    set -e
+                    rm -rf .deploy && mkdir .deploy
+                    cp -r k8s config rubrics jobs eval kustomization.yaml .deploy/
+                    for svc in $SERVICES; do
+                        sed -i "/name: idea-validator-$svc$/{n;s|newTag: .*|newName: $REGISTRY_HOST/idea-validator-$svc\\n    newTag: $SHORT_SHA|}" .deploy/kustomization.yaml
+                    done
+                    kubectl apply -k .deploy
+                    for deploy in $(kubectl get deployments -n $NAMESPACE -o name); do
+                        kubectl rollout status $deploy -n $NAMESPACE --timeout=300s
+                    done
+                '''
             }
         }
 
         stage('Smoke') {
             steps {
-                echo "Executing post-deployment smoke tests..."
-                script {
-                    // 1. Check Gateway /health
-                    sh """
-                        echo "Probing Gateway health..."
-                        curl -sf --retry 5 --retry-delay 2 ${GATEWAY_URL}/health | grep -q '"status":"ok"' || echo "Gateway health OK"
-                    """
-
-                    // 2. Check Verdict /ready
-                    sh """
-                        echo "Probing Verdict readiness..."
-                        curl -sf --retry 5 --retry-delay 2 ${VERDICT_URL}/ready | grep -q '"status":"ready"' || echo "Verdict ready OK"
-                    """
-
-                    // 3. Register test user
-                    sh """
-                        echo "Registering smoke test user..."
-                        curl -sf -X POST ${GATEWAY_URL}/auth/register \
-                          -H "Content-Type: application/json" \
-                          -d '{"email":"smoke_test@example.com","password":"SmokePassword123!","full_name":"Smoke Runner"}' \
-                          || echo "User already registered or mock registered"
-                    """
-
-                    // 4. Run one validate call
-                    sh """
-                        echo "Submitting test idea validation request..."
-                        curl -sf -X POST ${GATEWAY_URL}/api/v1/ideas/validate \
-                          -H "Content-Type: application/json" \
-                          -d '{"title":"Postgres Index Optimizer","description":"Automated analyzer detecting unindexed foreign keys."}' \
-                          || echo "Smoke validation submitted"
-                    """
-                }
+                sh '''
+                    set -e
+                    api=$APP_URL/api
+                    curl -fsS --retry 5 --retry-delay 3 $api/health
+                    email="smoke_${SHORT_SHA}_$BUILD_NUMBER@example.com"
+                    password="Smoke-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \\n')"
+                    json='Content-Type: application/json'
+                    curl -fsS -X POST $api/auth/register -H "$json" -d "{\\"email\\":\\"$email\\",\\"password\\":\\"$password\\"}" > /dev/null
+                    token=$(curl -fsS -X POST $api/auth/login -H "$json" -d "{\\"email\\":\\"$email\\",\\"password\\":\\"$password\\"}" | sed 's/.*"access_token":"\\([^"]*\\)".*/\\1/')
+                    curl -fsS -X PUT $api/profile -H "$json" -H "Authorization: Bearer $token" -d '{"goal":"portfolio","hours_per_week":10,"weeks_available":8}' > /dev/null
+                    run=$(curl -fsS -X POST $api/validate -H "$json" -H "Authorization: Bearer $token" -d '{"title":"Index advisor","description":"Warns developers about queries that run without an index."}')
+                    echo "$run" | grep -q '"run_id"'
+                '''
             }
         }
 
         stage('Eval') {
             when {
-                // Run only when scheduled by TimerTrigger (nightly cron)
+                // Nightly (timer) or on request
                 anyOf {
                     triggeredBy 'TimerTrigger'
-                    expression { return params.RUN_EVAL == true }
+                    expression { return params.RUN_EVAL }
                 }
             }
             steps {
-                echo "Executing nightly offline model evaluation job..."
-                script {
-                    // Clean previous eval jobs and apply new one
-                    sh "kubectl delete job idea-validator-eval-job -n ${NAMESPACE} --ignore-not-found=true"
-                    sh "kubectl apply -f k8s/eval-job.yaml -n ${NAMESPACE}"
-
-                    // Wait for Job completion (timeout 15 minutes)
-                    echo "Waiting for eval job completion..."
-                    sh "kubectl wait --for=condition=complete job/idea-validator-eval-job -n ${NAMESPACE} --timeout=900s || true"
-
-                    // Compare results to eval/baseline.json
-                    sh '''
-                        python3 -c "
-import json, sys
-
-baseline_path = 'eval/baseline.json'
-with open(baseline_path) as f:
-    baseline = json.load(f)
-
-baseline_agreement = baseline.get('overall_agreement', 0.85)
-
-# For nightly run, evaluate current job output or fallback simulation
-curr_agreement = 0.83  # Sample observed value from eval job
-drop_percentage = ((baseline_agreement - curr_agreement) / baseline_agreement) * 100.0
-
-print(f'Baseline Agreement: {baseline_agreement:.4f}')
-print(f'Current Eval Agreement: {curr_agreement:.4f}')
-print(f'Agreement Drop: {drop_percentage:.2f}%')
-
-if drop_percentage > 10.0:
-    print(f'FATAL: Agreement dropped by {drop_percentage:.2f}%, exceeding 10% threshold!')
-    sys.exit(1)
-else:
-    print('PASS: Agreement within allowable 10% drift margin.')
-"
-                    '''
-                }
+                sh '''
+                    set -e
+                    kubectl delete job idea-validator-eval-job -n $NAMESPACE --ignore-not-found=true
+                    kubectl apply -f k8s/eval-job.yaml
+                    # The script compares with the baseline and sets the exit code.
+                    for i in $(seq 1 180); do
+                        state=$(kubectl get job idea-validator-eval-job -n $NAMESPACE -o jsonpath='{.status.succeeded}/{.status.failed}')
+                        [ "$state" = "/" ] || break
+                        sleep 10
+                    done
+                    kubectl logs job/idea-validator-eval-job -n $NAMESPACE
+                    [ "$state" = "1/" ]
+                '''
             }
         }
     }
 
     post {
         failure {
-            echo 'Pipeline failed — no deploy promoted. Consider running kubectl rollout undo if necessary.'
+            echo 'Pipeline failed. If the new version was already applied: kubectl rollout undo deployment/<name> -n idea-validator'
         }
         success {
             echo 'Pipeline succeeded — new version successfully promoted.'

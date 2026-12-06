@@ -1,42 +1,480 @@
-# Ingress isolation for the idea-validator namespace.
-# Nothing may connect to a pod unless one of the policies below allows it.
+# Default deny. Only the tool layer fetches from the internet.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: default-deny-ingress
+  name: default-deny
   namespace: idea-validator
 spec:
   podSelector: {}
-  policyTypes: [Ingress]
+  policyTypes:
+  - Ingress
+  - Egress
 ---
-# The gateway is the public entry point.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-gateway-http
+  name: allow-dns
   namespace: idea-validator
 spec:
-  podSelector:
-    matchLabels: {app: gateway}
-  policyTypes: [Ingress]
-  ingress:
-    - ports:
-        - {protocol: TCP, port: 8000}
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - protocol: UDP
+      port: 53
+    - protocol: TCP
+      port: 53
 ---
-# Only the gateway may reach the database (any pod labelled app: postgres;
-# k8s/ does not define the database itself yet).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-gateway-to-postgres
+  name: allow-egress-in-namespace
+  namespace: idea-validator
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: tools-internet
   namespace: idea-validator
 spec:
   podSelector:
-    matchLabels: {app: postgres}
-  policyTypes: [Ingress]
+    matchLabels:
+      app: tools
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: hosted-model-api
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      llm-api: 'true'
+  policyTypes:
+  - Egress
+  egress:
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 169.254.0.0/16
+    ports:
+    - protocol: TCP
+      port: 443
+    - protocol: TCP
+      port: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: public-gateway
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: gateway
+  policyTypes:
+  - Ingress
   ingress:
-    - from:
-        - podSelector:
-            matchLabels: {app: gateway}
-      ports:
-        - {protocol: TCP, port: 5432}
+  - ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: public-ui
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: ui
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - protocol: TCP
+      port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-orchestrator
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: orchestrator
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: gateway
+    - podSelector:
+        matchLabels:
+          app: eval
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-agentops
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: agentops
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: gateway
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    - podSelector:
+        matchLabels:
+          app: validators
+    - podSelector:
+        matchLabels:
+          app: critic
+    - podSelector:
+        matchLabels:
+          app: ideation
+    - podSelector:
+        matchLabels:
+          app: ingestion
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-critic
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: critic
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-verdict
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: verdict
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-validators
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: validators
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-scorer
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: scorer
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: validators
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-ideation
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: ideation
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-analyst
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: analyst
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    - podSelector:
+        matchLabels:
+          app: ideation
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-kb
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: kb
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    - podSelector:
+        matchLabels:
+          app: validators
+    - podSelector:
+        matchLabels:
+          app: critic
+    - podSelector:
+        matchLabels:
+          app: ideation
+    - podSelector:
+        matchLabels:
+          app: analyst
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-scouts
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: scouts
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    - podSelector:
+        matchLabels:
+          app: scout-cron
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-tools
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: tools
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: scouts
+    - podSelector:
+        matchLabels:
+          app: ingestion
+    ports:
+    - protocol: TCP
+      port: 8000
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-model-server
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: model-server
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: scorer
+    ports:
+    - protocol: TCP
+      port: 11434
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-postgres
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: gateway
+    - podSelector:
+        matchLabels:
+          app: kb
+    - podSelector:
+        matchLabels:
+          app: analyst
+    - podSelector:
+        matchLabels:
+          app: agentops
+    - podSelector:
+        matchLabels:
+          app: ingestion
+    ports:
+    - protocol: TCP
+      port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: to-redis
+  namespace: idea-validator
+spec:
+  podSelector:
+    matchLabels:
+      app: redis
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: gateway
+    - podSelector:
+        matchLabels:
+          app: orchestrator
+    - podSelector:
+        matchLabels:
+          app: tools
+    - podSelector:
+        matchLabels:
+          app: scouts
+    - podSelector:
+        matchLabels:
+          app: kb
+    - podSelector:
+        matchLabels:
+          app: agentops
+    - podSelector:
+        matchLabels:
+          app: ingestion
+    ports:
+    - protocol: TCP
+      port: 6379

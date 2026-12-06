@@ -1,0 +1,13 @@
+# Budgets and settings. Weights and rubrics come from ../kustomization.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: idea-validator
+data:
+  APP_ENV: production
+  BUDGET_CAP_USD: '0.50'
+  APPROVAL_THRESHOLD_USD: '0.10'
+  TOKEN_CAP: '50000'
+  SCORER_MODEL_URL: ''
+  SCORER_MODEL_NAME: scorer-lora@v1

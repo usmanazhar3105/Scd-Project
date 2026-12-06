@@ -1,8 +1,11 @@
 id: competition
 name: "Competitive Landscape Assessment"
-version: "1.0.0"
+version: "1.1.0"
 description: "Rubric to evaluate market saturation, incumbent dominance, differentiation room, and barriers to entry."
 category: "market_validation"
+
+features: [n_sources, n_platforms, competitor_count, duplicate_product]
+output_schema: [score, confidence, evidence_ids, reason]
 
 anchors:
   0:

@@ -1,0 +1,216 @@
+# Scouts every six hours, ingestion with a freshness check daily.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scout-hackernews
+  namespace: idea-validator
+  labels:
+    app: scout-cron
+spec:
+  schedule: 0 */6 * * *
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: scout-cron
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+          - name: trigger
+            image: curlimages/curl:8.11.1
+            args:
+            - -fsS
+            - --max-time
+            - '120'
+            - -X
+            - POST
+            - http://scouts:8000/fetch
+            - -H
+            - 'Content-Type: application/json'
+            - -d
+            - '{"scout": "hackernews", "limit": 50}'
+            resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi
+              limits:
+                cpu: 100m
+                memory: 64Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scout-github
+  namespace: idea-validator
+  labels:
+    app: scout-cron
+spec:
+  schedule: 10 */6 * * *
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: scout-cron
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+          - name: trigger
+            image: curlimages/curl:8.11.1
+            args:
+            - -fsS
+            - --max-time
+            - '120'
+            - -X
+            - POST
+            - http://scouts:8000/fetch
+            - -H
+            - 'Content-Type: application/json'
+            - -d
+            - '{"scout": "github", "limit": 50}'
+            resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi
+              limits:
+                cpu: 100m
+                memory: 64Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scout-reddit
+  namespace: idea-validator
+  labels:
+    app: scout-cron
+spec:
+  schedule: 20 */6 * * *
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: scout-cron
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+          - name: trigger
+            image: curlimages/curl:8.11.1
+            args:
+            - -fsS
+            - --max-time
+            - '120'
+            - -X
+            - POST
+            - http://scouts:8000/fetch
+            - -H
+            - 'Content-Type: application/json'
+            - -d
+            - '{"scout": "reddit", "limit": 50}'
+            resources:
+              requests:
+                cpu: 10m
+                memory: 16Mi
+              limits:
+                cpu: 100m
+                memory: 64Mi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: ingestion
+  namespace: idea-validator
+  labels:
+    app: ingestion
+spec:
+  schedule: 0 3 * * *
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels:
+            app: ingestion
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+          containers:
+          - name: ingestion
+            image: idea-validator-ingestion:dev
+            args:
+            - --queue-limit
+            - '1500'
+            env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: POSTGRES_PASSWORD
+            - name: DATABASE_URL
+              value: postgresql://postgres:$(POSTGRES_PASSWORD)@postgres:5432/idea_validator
+            - name: REDIS_URL
+              value: redis://redis:6379/0
+            - name: TOOLS_SERVICE_URL
+              value: http://tools:8000
+            - name: AGENTOPS_URL
+              value: http://agentops:8000
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: app-secrets
+                  key: OPENAI_API_KEY
+                  optional: true
+            resources:
+              requests:
+                cpu: 200m
+                memory: 256Mi
+              limits:
+                cpu: 1000m
+                memory: 1Gi
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                - ALL

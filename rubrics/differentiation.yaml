@@ -1,8 +1,11 @@
 id: differentiation
 name: "Product Differentiation and Moat Potential"
-version: "1.0.0"
+version: "1.1.0"
 description: "Rubric assessing unique value proposition, defensibility against incumbents, and architectural novelty."
 category: "market_validation"
+
+features: [max_overlap, gap_mentions]
+output_schema: [score, confidence, evidence_ids, reason]
 
 anchors:
   0:

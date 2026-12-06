@@ -1,8 +1,11 @@
 id: risk
 name: "Risk, Compliance, and Platform Dependency Assessment"
-version: "1.0.0"
+version: "1.1.0"
 description: "Rubric assessing legal exposure, privacy/GDPR concerns, platform dependency, and API deprecation risk."
 category: "risk_validation"
+
+features: [platform_dependency_count, legal_mention_count, risk_factors_count, blocker]
+output_schema: [score, confidence, evidence_ids, reason]
 
 anchors:
   0:

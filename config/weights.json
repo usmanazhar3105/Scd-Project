@@ -1,62 +1,41 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "presets": {
     "startup": {
       "name": "Early-Stage Startup",
-      "description": "Optimized for venture-scale commercial viability, high willingness to pay, and strong product differentiation.",
       "weights": {
-        "demand_pain": 0.25,
-        "competition": 0.15,
-        "feasibility": 0.15,
-        "risk": 0.15,
-        "differentiation": 0.20,
-        "learning": 0.10
+        "demand_pain": 25,
+        "competition": 20,
+        "differentiation": 20,
+        "feasibility": 15,
+        "risk": 15,
+        "learning": 5
       },
-      "thresholds": {
-        "T_go": 70.0,
-        "T_no": 50.0,
-        "floor": 1.5,
-        "min_overall_score": 0.70,
-        "auto_reject_below": 0.50
-      }
+      "thresholds": { "T_go": 70, "T_no": 50, "floor": 1.5 }
     },
     "portfolio": {
       "name": "Portfolio Project",
-      "description": "Balanced across technical depth, showcase quality, personal branding, and real-world usefulness.",
       "weights": {
-        "demand_pain": 0.15,
-        "competition": 0.10,
-        "feasibility": 0.20,
-        "risk": 0.10,
-        "differentiation": 0.20,
-        "learning": 0.25
+        "demand_pain": 15,
+        "competition": 15,
+        "differentiation": 15,
+        "feasibility": 25,
+        "risk": 10,
+        "learning": 20
       },
-      "thresholds": {
-        "T_go": 65.0,
-        "T_no": 45.0,
-        "floor": 1.5,
-        "min_overall_score": 0.65,
-        "auto_reject_below": 0.45
-      }
+      "thresholds": { "T_go": 70, "T_no": 50, "floor": 1.5 }
     },
     "course_project": {
       "name": "Academic / Course Project",
-      "description": "Prioritizes academic rigor, implementability within semester deadlines, and demonstration of course concepts.",
       "weights": {
-        "demand_pain": 0.15,
-        "competition": 0.10,
-        "feasibility": 0.30,
-        "risk": 0.10,
-        "differentiation": 0.15,
-        "learning": 0.20
+        "demand_pain": 10,
+        "competition": 10,
+        "differentiation": 15,
+        "feasibility": 35,
+        "risk": 10,
+        "learning": 20
       },
-      "thresholds": {
-        "T_go": 60.0,
-        "T_no": 40.0,
-        "floor": 1.5,
-        "min_overall_score": 0.60,
-        "auto_reject_below": 0.40
-      }
+      "thresholds": { "T_go": 70, "T_no": 50, "floor": 1.5 }
     }
   }
 }

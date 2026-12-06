@@ -1,0 +1,64 @@
+# kubectl apply -k .   (create the app-secrets Secret first, see k8s/secret.example.yaml)
+# It sits at the root so that config/ and rubrics/ stay the only copy of the weights and rubrics.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: idea-validator
+resources:
+  - k8s/namespace.yaml
+  - k8s/config.yaml
+  - k8s/data.yaml
+  - k8s/deployments.yaml
+  - k8s/model-server.yaml
+  - k8s/cronjobs.yaml
+  - k8s/ingress.yaml
+  - k8s/hpa.yaml
+  - k8s/networkpolicy.yaml
+configMapGenerator:
+  - name: weights
+    files:
+      - config/weights.json
+  - name: rubrics
+    files:
+      - rubrics/competition.yaml
+      - rubrics/demand_pain.yaml
+      - rubrics/differentiation.yaml
+      - rubrics/feasibility.yaml
+      - rubrics/learning.yaml
+      - rubrics/risk.yaml
+  - name: eval
+    options:
+      disableNameSuffixHash: true
+    files:
+      - jobs/evaluation/run_eval.py
+      - eval/labelled_set.json
+      - eval/baseline.json
+# Jenkins pins each image to the commit SHA.
+images:
+  - name: idea-validator-gateway
+    newTag: dev
+  - name: idea-validator-ui
+    newTag: dev
+  - name: idea-validator-orchestrator
+    newTag: dev
+  - name: idea-validator-scouts
+    newTag: dev
+  - name: idea-validator-tools
+    newTag: dev
+  - name: idea-validator-kb
+    newTag: dev
+  - name: idea-validator-analyst
+    newTag: dev
+  - name: idea-validator-ideation
+    newTag: dev
+  - name: idea-validator-validators
+    newTag: dev
+  - name: idea-validator-scorer
+    newTag: dev
+  - name: idea-validator-verdict
+    newTag: dev
+  - name: idea-validator-critic
+    newTag: dev
+  - name: idea-validator-agentops
+    newTag: dev
+  - name: idea-validator-ingestion
+    newTag: dev

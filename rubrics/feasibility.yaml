@@ -1,8 +1,11 @@
 id: feasibility
 name: "Technical Feasibility & Student Execution Capacity"
-version: "1.0.0"
+version: "1.1.0"
 description: "Rubric assessing MVP scope vs student skills, compute constraints, and time commitments."
 category: "execution_validation"
+
+features: [estimated_effort_hours, hours_available_total, feasibility_ratio, skills_match_ratio, compute_tier]
+output_schema: [score, confidence, evidence_ids, reason]
 
 anchors:
   0:
