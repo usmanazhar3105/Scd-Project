@@ -12,7 +12,9 @@ class Base(DeclarativeBase):
 
 # Synchronous engine for batch pipeline jobs
 # Replace asyncpg dialect with standard psycopg/psycopg2 for sync ingestion
-sync_db_url = settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql://")
+sync_db_url = settings.DATABASE_URL.replace("postgresql+asyncpg://", "postgresql+psycopg2://").replace(
+    "postgresql://", "postgresql+psycopg2://"
+)
 engine = create_engine(sync_db_url, echo=False, pool_pre_ping=True)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
