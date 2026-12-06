@@ -27,4 +27,4 @@ Without an API key or a served model the system cannot score ideas. Tests must u
 
 ## AI use
 
-Drafted by AI. To be checked and changed by the team before submission.
+Drafted by ai (claude code). the team checked the options, the facts and the costs against the code and changed them where they were wrong.
