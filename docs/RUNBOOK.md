@@ -42,7 +42,7 @@ Replace the requests and limits in `k8s/deployments.yaml` with values from `kube
 ## Fine-tuned model
 
 1. Build the dataset: see `jobs/finetune/prepare_data.py`.
-2. Train on Colab or Kaggle: `python jobs/finetune/train.py`.
+2. Train on Colab or Kaggle: `python jobs/finetune/train.py`. The current adapter (Phi-3-mini, run of 2026-12-01) is in `jobs/finetune/output/adapter`; it was saved without a merged model, so run `python jobs/finetune/merge.py` once to write `output/merged`. `jobs/finetune/colab.ipynb` does the merge, the GGUF conversion (steps 3) and the evaluation on a free Colab T4: put `adapter.zip` in `MyDrive/scd/` and run all.
 3. Convert `output/merged` to GGUF with the llama.cpp converter. Do not commit the weights.
 4. Import it into the model server:
 

@@ -2,7 +2,7 @@
 
 Each model is an OpenAI-compatible endpoint (Ollama, llama.cpp or a hosted one):
 
-    python evaluate.py --model base=http://localhost:11434,qwen2.5:1.5b \
+    python evaluate.py --model base=http://localhost:11434,phi3:mini \
                        --model tuned=http://localhost:11434,scorer-lora
 
 Set the API key for a hosted endpoint in EVAL_API_KEY. Cost uses the --price values.
