@@ -3,6 +3,9 @@ jenkins:
   systemMessage: "Idea Validator delivery pipeline (Jenkinsfile), running in a GitHub Actions runner"
   numExecutors: 2
   authorizationStrategy: unsecured
+unclassified:
+  location:
+    url: "http://localhost:8080/"
 credentials:
   system:
     domainCredentials:

@@ -120,6 +120,9 @@ jobs:
             tail -60 evidence/build1.log; echo "Build 1 was expected to fail."; exit 1
           fi
           tail -60 evidence/build1.log
+          # It must be a real Jenkins build that failed at the registry login.
+          grep -q "Finished: FAILURE" evidence/build1.log
+          grep -qiE "denied|unauthorized" evidence/build1.log
           grep -q "Pipeline failed" evidence/build1.log
           deployed=$(kubectl get deployments -n $NAMESPACE -o name)
           if [ -n "$deployed" ]; then echo "Build 1 deployed something: $deployed"; exit 1; fi
@@ -158,8 +161,9 @@ jobs:
             "import urllib.request; print('HTTP', urllib.request.urlopen('$2', timeout=5).status)"; }
           {
             echo '$ kubectl exec deploy/verdict -- python: open https://pypi.org   (verdict has no internet rule)'
-            if py_get verdict https://pypi.org > /dev/null 2>&1; then echo "REACHED the internet (unexpected)"
-            else echo "blocked: no connection within 5 s"; fi
+            if out=$(py_get verdict https://pypi.org 2>&1); then echo "REACHED the internet (unexpected): $out"
+            elif echo "$out" | grep -qiE "timed out|timeout|URLError"; then echo "blocked: $(echo "$out" | grep -iE 'timed out|timeout|URLError' | tail -1)"
+            else echo "error: $(echo "$out" | tail -1)"; fi
             echo
             echo '$ kubectl exec deploy/tools -- python: open https://pypi.org     (tools is M5, the only way out)'
             if out=$(py_get tools https://pypi.org 2>&1); then echo "allowed: $out"

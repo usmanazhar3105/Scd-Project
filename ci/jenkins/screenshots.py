@@ -38,14 +38,20 @@ def shot(page, url, out, wait_ms=4000, bottom=False, full=False):
         print("could not capture", url, exc)
 
 
-def terminal(page, title, text_file, out):
+def terminal(browser, title, text_file, out):
     if not text_file.exists():
         print("missing", text_file.name)
         return
     body = html.escape(text_file.read_text(encoding="utf-8", errors="replace"))
-    page.set_content(TERMINAL.format(title=html.escape(title), body=body))
-    page.locator("pre").screenshot(path=str(out))
-    print("saved", out.name)
+    page = browser.new_page(viewport={"width": 1200, "height": 800})  # a fresh tab for each page
+    try:
+        page.set_content(TERMINAL.format(title=html.escape(title), body=body))
+        page.locator("pre").screenshot(path=str(out))
+        print("saved", out.name)
+    except Exception as exc:
+        print("could not render", text_file.name, exc)
+    finally:
+        page.close()
 
 
 def main():
@@ -62,13 +68,13 @@ def main():
             shot(page, f"{JENKINS}/1/{path}", out / f"jenkins_build1_graph_{path.strip('/')}.png")
             shot(page, f"{JENKINS}/2/{path}", out / f"jenkins_build2_graph_{path.strip('/')}.png")
         shot(page, f"{AGENTOPS}/dashboard", out / "agentops_dashboard.png", full=True)
-        terminal(page, "Drift report: POST /drift (agentops, Kubernetes test cluster)", ev / "drift.json",
+        terminal(browser, "Drift report: POST /drift (agentops, Kubernetes test cluster)", ev / "drift.json",
                  out / "drift_report.png")
-        terminal(page, "All pods running: kubectl get pods -n idea-validator", ev / "pods.txt",
+        terminal(browser, "All pods running: kubectl get pods -n idea-validator", ev / "pods.txt",
                  out / "pods_running.png")
-        terminal(page, "NetworkPolicy test: internet only from the tools service", ev / "netpol.txt",
+        terminal(browser, "NetworkPolicy test: internet only from the tools service", ev / "netpol.txt",
                  out / "networkpolicy_test.png")
-        terminal(page, "kubectl top: measured CPU and memory of every pod", ev / "top.txt",
+        terminal(browser, "kubectl top: measured CPU and memory of every pod", ev / "top.txt",
                  out / "kubectl_top.png")
         browser.close()
 
