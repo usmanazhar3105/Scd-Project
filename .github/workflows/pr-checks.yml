@@ -92,7 +92,9 @@ jobs:
 
       - name: Run tests
         working-directory: ${{ matrix.path }}
-        run: python -m pytest . -q
+        # A stuck test prints every thread's stack after 60 s; the step stops after 10 min.
+        timeout-minutes: 10
+        run: python -m pytest . -v -o faulthandler_timeout=60
 
   ui-tests:
     name: UI Component Tests & Build
