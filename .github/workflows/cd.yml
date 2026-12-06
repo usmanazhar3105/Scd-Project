@@ -117,23 +117,16 @@ jobs:
             --from-literal=LLM_BASE_URL="$LLM_BASE_URL" \
             --from-literal=CLAUDE_MODEL="$CLAUDE_MODEL"
 
-      - name: Deploy (kubectl apply -k, images pinned to this commit)
+      - name: Deploy (kustomize, images pinned to this commit)
         run: |
           set -e
-          mkdir -p .cd
-          {
-            echo "apiVersion: kustomize.config.k8s.io/v1beta1"
-            echo "kind: Kustomization"
-            echo "resources:"
-            echo "  - ../"
-            echo "images:"
-            for svc in gateway ui orchestrator scouts tools kb analyst ideation validators scorer verdict critic agentops ingestion; do
-              echo "  - name: idea-validator-$svc"
-              echo "    newName: $REGISTRY/idea-validator-$svc"
-              echo "    newTag: ${{ github.sha }}"
-            done
-          } > .cd/kustomization.yaml
-          kubectl apply -k .cd
+          # Render the kustomization, then pin every image to the one built for this commit.
+          kubectl kustomize . \
+            | sed -E "s#image: idea-validator-([a-z]+):dev#image: $REGISTRY/idea-validator-\1:${{ github.sha }}#" \
+            > deploy.yaml
+          echo "Images in this release:"; grep -E '^\s+image:' deploy.yaml | sort -u
+          if grep -qE 'image: idea-validator-' deploy.yaml; then echo "An image was not pinned."; exit 1; fi
+          kubectl apply -f deploy.yaml
           for set in $(kubectl get statefulsets -n $NAMESPACE -o name); do
             kubectl rollout status $set -n $NAMESPACE --timeout=600s
           done
