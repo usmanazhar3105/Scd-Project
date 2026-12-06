@@ -125,6 +125,20 @@ jobs:
             > deploy.yaml
           echo "Images in this release:"; grep -E '^\s+image:' deploy.yaml | sort -u
           if grep -qE 'image: idea-validator-' deploy.yaml; then echo "An image was not pinned."; exit 1; fi
+          # The runner for a private repository has 2 CPUs, less than the stack requests.
+          # In this test cluster only, lower the requests so every pod can be scheduled.
+          # Limits stay as written, and k8s/ itself is not changed.
+          python3 - <<'PY'
+          import yaml
+          docs = [d for d in yaml.safe_load_all(open("deploy.yaml")) if d]
+          for d in docs:
+              spec = d.get("spec", {})
+              pod = spec.get("jobTemplate", {}).get("spec", spec).get("template", {}).get("spec", {})
+              for c in pod.get("containers", []) + pod.get("initContainers", []):
+                  req = c.setdefault("resources", {}).setdefault("requests", {})
+                  req["cpu"], req["memory"] = "20m", "64Mi"
+          yaml.safe_dump_all(docs, open("deploy.yaml", "w"), sort_keys=False)
+          PY
           kubectl apply -f deploy.yaml
           for set in $(kubectl get statefulsets -n $NAMESPACE -o name); do
             kubectl rollout status $set -n $NAMESPACE --timeout=600s
