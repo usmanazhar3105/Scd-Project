@@ -71,16 +71,19 @@ pipeline {
 
     parameters {
         booleanParam(name: 'RUN_EVAL', defaultValue: false, description: 'Run the evaluation Job now')
+        string(name: 'REGISTRY', defaultValue: 'ghcr.io/usmanazhar3105', description: 'Registry host and namespace for the images')
+        string(name: 'APP_URL', defaultValue: 'http://localhost', description: 'Address of the Ingress of the test cluster')
+        booleanParam(name: 'TEST_CLUSTER', defaultValue: false, description: 'Small test cluster only: lower the CPU and memory requests')
     }
 
     environment {
         NAMESPACE = 'idea-validator'
         // The ingress address of the test cluster.
-        APP_URL = 'http://localhost'
-        // Docker registry credential configured in Jenkins Credentials store
+        APP_URL = "${params.APP_URL}"
+        // Registry login (user name and token) from the Jenkins credentials store.
         REGISTRY_CRED = credentials('REGISTRY_URL') // Provides REGISTRY_CRED_USR and REGISTRY_CRED_PSW
-        // The registry namespace, for example a Docker Hub user name.
-        REGISTRY_HOST = "${REGISTRY_CRED_USR}"
+        // Where the images go, for example ghcr.io/<owner>.
+        REGISTRY_HOST = "${params.REGISTRY}"
     }
 
     stages {
@@ -105,7 +108,7 @@ pipeline {
                     for svc in $SERVICES; do
                         dir=services/$svc
                         [ -d "$dir" ] || dir=jobs/$svc
-                        docker build -t $REGISTRY_HOST/idea-validator-$svc:$SHORT_SHA "$dir"
+                        docker build --label "org.opencontainers.image.source=${GIT_URL%.git}"                             -t $REGISTRY_HOST/idea-validator-$svc:$SHORT_SHA "$dir"
                     done
                 '''
             }
@@ -116,7 +119,8 @@ pipeline {
                 // Single quotes: the shell reads the secret, Groovy never puts it in the command text.
                 sh '''
                     set -e
-                    echo "$REGISTRY_CRED_PSW" | docker login "$REGISTRY_HOST" -u "$REGISTRY_CRED_USR" --password-stdin
+                    # docker login takes the host only, for example ghcr.io.
+                    echo "$REGISTRY_CRED_PSW" | docker login "${REGISTRY_HOST%%/*}" -u "$REGISTRY_CRED_USR" --password-stdin
                     for svc in $SERVICES; do
                         docker push $REGISTRY_HOST/idea-validator-$svc:$SHORT_SHA
                     done
@@ -131,6 +135,10 @@ pipeline {
                     set -e
                     rm -rf .deploy && mkdir .deploy
                     cp -r k8s config rubrics jobs eval kustomization.yaml .deploy/
+                    if [ "$TEST_CLUSTER" = "true" ]; then
+                        echo "Test cluster: lowering the requests (ci/jenkins/test-cluster-requests.yaml)."
+                        cat ci/jenkins/test-cluster-requests.yaml >> .deploy/kustomization.yaml
+                    fi
                     for svc in $SERVICES; do
                         sed -i "/name: idea-validator-$svc$/{n;s|newTag: .*|newName: $REGISTRY_HOST/idea-validator-$svc\\n    newTag: $SHORT_SHA|}" .deploy/kustomization.yaml
                     done

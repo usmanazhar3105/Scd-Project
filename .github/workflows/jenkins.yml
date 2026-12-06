@@ -1,0 +1,204 @@
+name: Jenkins
+
+# Runs the Jenkinsfile on a real Jenkins server inside this runner, against a throwaway
+# kind cluster (the runner has Docker, so no machine of our own is needed).
+#   Build 1 uses a wrong registry token on purpose: it must fail at Push and deploy nothing.
+#   Build 2 uses the right token: it must build, push, deploy and pass the smoke test.
+# Then it collects the evidence for the report: Jenkins pages, all pods, the NetworkPolicy
+# egress test, kubectl top, the drift report and the AgentOps dashboard.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - Jenkinsfile
+      - ci/jenkins/**
+      - .github/workflows/jenkins.yml
+
+concurrency:
+  group: jenkins-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  NAMESPACE: idea-validator
+
+jobs:
+  jenkins:
+    name: Jenkins pipeline on a test cluster
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free disk space for the images
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          docker system prune -af > /dev/null
+          df -h /
+
+      - name: Create the cluster (kind with Calico, ingress-nginx and metrics-server)
+        run: |
+          set -e
+          cat > kind.yaml <<'EOF'
+          kind: Cluster
+          apiVersion: kind.x-k8s.io/v1alpha4
+          networking:
+            disableDefaultCNI: true
+            podSubnet: 192.168.0.0/16
+          nodes:
+            - role: control-plane
+              kubeadmConfigPatches:
+                - |
+                  kind: InitConfiguration
+                  nodeRegistration:
+                    kubeletExtraArgs:
+                      node-labels: "ingress-ready=true"
+              extraPortMappings:
+                - containerPort: 80
+                  hostPort: 80
+                  protocol: TCP
+          EOF
+          curl -fsSLo kind https://kind.sigs.k8s.io/dl/v0.27.0/kind-linux-amd64
+          chmod +x kind && sudo mv kind /usr/local/bin/kind
+          kind create cluster --name jenkins --config kind.yaml --wait 0s
+          kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.29.1/manifests/calico.yaml
+          kubectl rollout status daemonset/calico-node -n kube-system --timeout=300s
+          kubectl wait --for=condition=Ready nodes --all --timeout=300s
+          kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.12.0/deploy/static/provider/kind/deploy.yaml
+          kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.7.2/components.yaml
+          kubectl patch deployment metrics-server -n kube-system --type=json \
+            -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]'
+          kubectl rollout status deployment/ingress-nginx-controller -n ingress-nginx --timeout=300s
+
+      - name: Prepare the namespace (Secret and image pull secret, created by hand as in the runbook)
+        env:
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          CLAUDE_MODEL: ${{ secrets.CLAUDE_MODEL }}
+        run: |
+          set -e
+          kubectl apply -f k8s/namespace.yaml
+          kubectl create secret generic app-secrets -n $NAMESPACE \
+            --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 16)" \
+            --from-literal=SECRET_KEY="$(openssl rand -hex 32)" \
+            --from-literal=LLM_API_KEY="$LLM_API_KEY" \
+            --from-literal=LLM_BASE_URL="$LLM_BASE_URL" \
+            --from-literal=CLAUDE_MODEL="$CLAUDE_MODEL"
+          # The cluster pulls the images Jenkins pushes to ghcr.io.
+          kubectl create secret docker-registry ghcr-pull -n $NAMESPACE \
+            --docker-server=ghcr.io --docker-username="${{ github.actor }}" \
+            --docker-password="${{ secrets.GITHUB_TOKEN }}"
+          kubectl patch serviceaccount default -n $NAMESPACE -p '{"imagePullSecrets":[{"name":"ghcr-pull"}]}'
+
+      - name: Start Jenkins (configuration as code, job from the Jenkinsfile)
+        run: |
+          set -e
+          docker build -q -t idea-validator-jenkins ci/jenkins
+          docker run -d --name jenkins --network host \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$HOME/.kube/config:/kube/config:ro" -e KUBECONFIG=/kube/config \
+            -e REG_USER="${{ github.actor }}" -e REG_PASS="wrong-token-on-purpose" \
+            -e GOOD_REG_PASS="${{ secrets.GITHUB_TOKEN }}"             -e GIT_TOKEN="${{ secrets.GITHUB_TOKEN }}" \
+            -e REPO_URL="https://github.com/${{ github.repository }}.git" \
+            -e REPO_BRANCH="${{ github.ref_name }}" \
+            idea-validator-jenkins
+          for i in $(seq 1 90); do
+            curl -fsS -o /dev/null http://localhost:8080/job/idea-validator/api/json && break
+            sleep 5
+          done
+          curl -fsS http://localhost:8080/job/idea-validator/api/json | jq '{name, url}'
+          docker exec jenkins curl -fsSLo /tmp/cli.jar http://localhost:8080/jnlpJars/jenkins-cli.jar
+
+      - name: Jenkins build 1 (wrong registry token, must fail and deploy nothing)
+        run: |
+          mkdir -p evidence
+          if docker exec jenkins java -jar /tmp/cli.jar -s http://localhost:8080/ -webSocket \
+               build idea-validator -s -v > evidence/build1.log 2>&1; then
+            tail -60 evidence/build1.log; echo "Build 1 was expected to fail."; exit 1
+          fi
+          tail -60 evidence/build1.log
+          # It must be a real Jenkins build that failed at the registry login.
+          grep -q "Finished: FAILURE" evidence/build1.log
+          grep -qiE "denied|unauthorized" evidence/build1.log
+          grep -q "Pipeline failed" evidence/build1.log
+          deployed=$(kubectl get deployments -n $NAMESPACE -o name)
+          if [ -n "$deployed" ]; then echo "Build 1 deployed something: $deployed"; exit 1; fi
+          echo "Build 1 failed and nothing was deployed, as intended."
+
+      - name: Fix the registry credential in Jenkins
+        run: |
+          docker exec -i jenkins java -jar /tmp/cli.jar -s http://localhost:8080/ -webSocket groovy = <<'EOF'
+          import com.cloudbees.plugins.credentials.CredentialsScope
+          import com.cloudbees.plugins.credentials.SystemCredentialsProvider
+          import com.cloudbees.plugins.credentials.domains.Domain
+          import com.cloudbees.plugins.credentials.impl.UsernamePasswordCredentialsImpl
+          def store = SystemCredentialsProvider.getInstance().getStore()
+          def old = store.getCredentials(Domain.global()).find { it.id == 'REGISTRY_URL' }
+          def fixed = new UsernamePasswordCredentialsImpl(CredentialsScope.GLOBAL, 'REGISTRY_URL',
+              'Registry login', old.username, System.getenv('GOOD_REG_PASS'))
+          store.updateCredentials(Domain.global(), old, fixed)
+          println 'Registry credential updated.'
+          EOF
+
+      - name: Jenkins build 2 (must build, push, deploy and pass the smoke test)
+        run: |
+          set -o pipefail
+          docker exec jenkins java -jar /tmp/cli.jar -s http://localhost:8080/ -webSocket \
+            build idea-validator -s -v -p TEST_CLUSTER=true 2>&1 | tee evidence/build2.log
+          kubectl get pods -n $NAMESPACE -o wide
+
+      - name: Collect the evidence (pods, NetworkPolicy, kubectl top, drift)
+        if: always()
+        run: |
+          mkdir -p evidence
+          { kubectl get pods -n $NAMESPACE -o wide; echo
+            kubectl get deployments,statefulsets,cronjobs,hpa -n $NAMESPACE; } > evidence/pods.txt 2>&1
+
+          py_get() { kubectl exec -n $NAMESPACE "deploy/$1" -- python -c \
+            "import urllib.request; print('HTTP', urllib.request.urlopen('$2', timeout=5).status)"; }
+          {
+            echo '$ kubectl exec deploy/verdict -- python: open https://pypi.org   (verdict has no internet rule)'
+            if out=$(py_get verdict https://pypi.org 2>&1); then echo "REACHED the internet (unexpected): $out"
+            elif echo "$out" | grep -qiE "timed out|timeout|URLError"; then echo "blocked: $(echo "$out" | grep -iE 'timed out|timeout|URLError' | tail -1)"
+            else echo "error: $(echo "$out" | tail -1)"; fi
+            echo
+            echo '$ kubectl exec deploy/tools -- python: open https://pypi.org     (tools is M5, the only way out)'
+            if out=$(py_get tools https://pypi.org 2>&1); then echo "allowed: $out"
+            else echo "failed: $(echo "$out" | tail -1)"; fi
+            echo
+            echo '$ kubectl get networkpolicy -n idea-validator'
+            kubectl get networkpolicy -n $NAMESPACE
+          } > evidence/netpol.txt
+          cat evidence/netpol.txt
+
+          for i in $(seq 1 30); do
+            kubectl top pods -n $NAMESPACE > evidence/top.txt 2>/dev/null && break
+            sleep 10
+          done
+          kubectl top nodes >> evidence/top.txt 2>&1
+          cat evidence/top.txt
+
+          kubectl port-forward -n $NAMESPACE svc/agentops 8001:8000 > /tmp/pf.log 2>&1 &
+          sleep 5
+          curl -fsS -X POST http://localhost:8001/drift -H 'Content-Type: application/json' -d '{}' \
+            | jq . > evidence/drift.json || echo "drift report not available" > evidence/drift.json
+          cat evidence/drift.json
+          curl -fsS http://localhost:8080/job/idea-validator/1/consoleText > evidence/build1_console.txt || true
+          curl -fsS http://localhost:8080/job/idea-validator/2/consoleText > evidence/build2_console.txt || true
+
+      - name: Take the screenshots
+        if: always()
+        run: |
+          docker run --rm --network host -v "$PWD:/work" -w /work mcr.microsoft.com/playwright/python:v1.49.1-noble \
+            bash -c "pip install -q playwright==1.49.1 && python ci/jenkins/screenshots.py evidence"
+          ls -la evidence/screenshots || true
+
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jenkins-evidence
+          path: evidence

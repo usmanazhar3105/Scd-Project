@@ -1,0 +1,44 @@
+# Jenkins configuration as code. Values in ${...} come from the container's environment.
+jenkins:
+  systemMessage: "Idea Validator delivery pipeline (Jenkinsfile), running in a GitHub Actions runner"
+  numExecutors: 2
+  authorizationStrategy: unsecured
+unclassified:
+  location:
+    url: "http://localhost:8080/"
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword:
+              scope: GLOBAL
+              id: REGISTRY_URL
+              description: "Registry login"
+              username: "${REG_USER}"
+              password: "${REG_PASS}"
+          - usernamePassword:
+              scope: GLOBAL
+              id: github-checkout
+              description: "Read access to the repository"
+              username: "x-access-token"
+              password: "${GIT_TOKEN}"
+jobs:
+  - script: |
+      pipelineJob('idea-validator') {
+        description('Build, push, deploy and smoke test (Jenkinsfile in the repository).')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote {
+                  url("${REPO_URL}")
+                  credentials('github-checkout')
+                }
+                branch("*/${REPO_BRANCH}")
+              }
+            }
+            scriptPath('Jenkinsfile')
+            lightweight(true)
+          }
+        }
+      }

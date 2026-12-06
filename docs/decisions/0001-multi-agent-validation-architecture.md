@@ -8,10 +8,10 @@
 
 ## Context and Problem Statement
 
-The "idea-validator" system evaluates product ideas across multiple validation axes: market demand, pain point severity, technical feasibility, competitive landscape, and economic viability.
+The "idea-validator" system evaluates product ideas across multiple validation axes: demand and pain, competition, differentiation, feasibility for the student, risk, and learning value.
 
 Evaluating an idea requires coordinating specialized tasks:
-1. Scouting external signals (web scraping, social discussions, search volume).
+1. Scouting public sources through their official APIs (Hacker News, GitHub, dev.to, Stack Exchange).
 2. Knowledge base retrieval and grounding.
 3. Domain-specific critique, verification, and scoring against configured rubrics.
 4. Synthesizing an overall verdict and recommendation report.
@@ -49,7 +49,7 @@ Chosen Option: **Option 2 - Multi-Agent Monorepo with Orchestration**.
   - `gateway`: API routing, authentication, and client request ingress.
   - `ui`: Web frontend for idea submission and visual scorecards.
   - `orchestrator`: Workflow state machine coordinating agent executions.
-  - `scouts`: Market data scrapers and search integration.
+  - `scouts`: Scheduled and on-demand collection from official APIs, only through `tools`.
   - `kb`: Vector store and retrieval-augmented grounding.
   - `validators`, `scorer`, `verdict`, `critic`: Deterministic and LLM-based rubric grading.
   - `agentops`: Tracing, metrics, and agent audit trails.
@@ -67,4 +67,10 @@ Chosen Option: **Option 2 - Multi-Agent Monorepo with Orchestration**.
 ### Negative / Trade-offs
 
 - Requires robust container orchestration (`docker-compose` locally, `k8s` in production).
-- Service-to-service communication requires standardized protocol definitions (REST / gRPC / Redis pub-sub).
+- Every call between services is an HTTP (REST) request with a JSON schema on both sides, which adds network hops and latency.
+
+---
+
+## AI use
+
+Drafted by ai (claude code). the team checked the options, the facts and the costs against the code and changed them where they were wrong.
