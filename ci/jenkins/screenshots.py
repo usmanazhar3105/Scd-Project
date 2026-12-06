@@ -1,0 +1,77 @@
+"""Take the submission screenshots at the end of the Jenkins workflow.
+
+Runs in the Playwright container on the runner's network. Jenkins is on :8080 and the
+agentops service is port-forwarded to :8001. Text evidence (kubectl output) is read
+from the evidence folder and shown as a terminal page.
+
+    python screenshots.py <evidence-dir>
+"""
+
+import html
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+JENKINS = "http://localhost:8080/job/idea-validator"
+AGENTOPS = "http://localhost:8001"
+
+TERMINAL = """<!doctype html><html><head><meta charset="utf-8"><style>
+body {{ margin: 0; background: #1e1e1e; }}
+pre {{ margin: 0; padding: 18px 22px; color: #e6e6e6; font: 14px/1.45 Consolas, 'DejaVu Sans Mono', monospace;
+       white-space: pre-wrap; }}
+.title {{ color: #9cdcfe; }}
+</style></head><body><pre><span class="title">{title}</span>
+{body}</pre></body></html>"""
+
+
+def shot(page, url, out, wait_ms=4000, bottom=False, full=False):
+    try:
+        page.goto(url, wait_until="networkidle", timeout=60000)
+        page.wait_for_timeout(wait_ms)
+        if bottom:
+            page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            page.wait_for_timeout(500)
+        page.screenshot(path=str(out), full_page=full)
+        print("saved", out.name)
+    except Exception as exc:  # one missing page should not lose the others
+        print("could not capture", url, exc)
+
+
+def terminal(page, title, text_file, out):
+    if not text_file.exists():
+        print("missing", text_file.name)
+        return
+    body = html.escape(text_file.read_text(encoding="utf-8", errors="replace"))
+    page.set_content(TERMINAL.format(title=html.escape(title), body=body))
+    page.locator("pre").screenshot(path=str(out))
+    print("saved", out.name)
+
+
+def main():
+    ev = Path(sys.argv[1])
+    out = ev / "screenshots"
+    out.mkdir(exist_ok=True)
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 1440, "height": 900})
+        shot(page, f"{JENKINS}/", out / "jenkins_stage_view.png", wait_ms=6000)
+        shot(page, f"{JENKINS}/1/console", out / "jenkins_build1_failed_console.png", bottom=True)
+        shot(page, f"{JENKINS}/2/console", out / "jenkins_build2_green_console.png", bottom=True)
+        for path in ("pipeline-overview/", "pipeline-graph/"):
+            shot(page, f"{JENKINS}/1/{path}", out / f"jenkins_build1_graph_{path.strip('/')}.png")
+            shot(page, f"{JENKINS}/2/{path}", out / f"jenkins_build2_graph_{path.strip('/')}.png")
+        shot(page, f"{AGENTOPS}/dashboard", out / "agentops_dashboard.png", full=True)
+        terminal(page, "Drift report: POST /drift (agentops, Kubernetes test cluster)", ev / "drift.json",
+                 out / "drift_report.png")
+        terminal(page, "All pods running: kubectl get pods -n idea-validator", ev / "pods.txt",
+                 out / "pods_running.png")
+        terminal(page, "NetworkPolicy test: internet only from the tools service", ev / "netpol.txt",
+                 out / "networkpolicy_test.png")
+        terminal(page, "kubectl top: measured CPU and memory of every pod", ev / "top.txt",
+                 out / "kubectl_top.png")
+        browser.close()
+
+
+if __name__ == "__main__":
+    main()
