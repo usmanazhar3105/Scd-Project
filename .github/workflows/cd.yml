@@ -28,7 +28,8 @@ jobs:
     name: Build & Push (${{ matrix.service }})
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: true
+      # Every image reports its own result.
+      fail-fast: false
       matrix:
         service: [gateway, ui, orchestrator, scouts, tools, kb, analyst, ideation, validators, scorer, verdict, critic, agentops, ingestion]
     steps:
@@ -43,8 +44,14 @@ jobs:
           dir=services/${{ matrix.service }}
           [ -d "$dir" ] || dir=jobs/${{ matrix.service }}
           image=$REGISTRY/idea-validator-${{ matrix.service }}:${{ github.sha }}
-          docker build -t "$image" "$dir"
-          docker push "$image"
+          # The source label links the package to this repository, which lets this workflow write to it.
+          docker build --label "org.opencontainers.image.source=https://github.com/${{ github.repository }}" -t "$image" "$dir"
+          # The registry can refuse the first push to a package while it is being created.
+          for attempt in 1 2 3; do
+            docker push "$image" && exit 0
+            echo "Push attempt $attempt failed; retrying."; sleep $((attempt * 15))
+          done
+          exit 1
 
   deploy:
     name: Deploy to Kubernetes & verify
