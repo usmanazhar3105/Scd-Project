@@ -201,6 +201,8 @@ jobs:
       - name: Run Trivy vulnerability scanner
         uses: aquasecurity/trivy-action@v0.33.1
         with:
+          # The action's default Trivy release (v0.65.0) was removed from GitHub.
+          version: 'v0.76.2'
           image-ref: '${{ matrix.service }}:${{ github.sha }}'
           format: 'table'
           exit-code: '1'
