@@ -134,15 +134,8 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
             <span className="hidden text-muted sm:inline">Idea Validator / </span>
             <span className="font-semibold">{TITLES[pathname] ?? ''}</span>
           </p>
-          <span
-            className="badge ml-auto bg-pivot-soft text-pivot"
-            title="Validate and Discover use example results until the agents are connected."
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-pivot-bright" aria-hidden="true" />
-            Sample data
-          </span>
           {pathname !== '/validate' && (
-            <Link to="/validate" className="btn-primary hidden sm:inline-flex">
+            <Link to="/validate" className="btn-primary ml-auto hidden sm:inline-flex">
               New validation
             </Link>
           )}
