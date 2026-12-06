@@ -18,6 +18,8 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # Writes config.js from API_URL each time the container starts.
 # config.js is rewritten at start, so the nginx user (101) must own the web root.
 USER root
+# The 1.27 base ships OpenSSL 3.3.3 (CVE-2026-31789, critical). Take the fixed build.
+RUN apk upgrade --no-cache libcrypto3 libssl3
 COPY write-config.sh /docker-entrypoint.d/40-write-config.sh
 RUN sed -i 's/\r$//' /docker-entrypoint.d/40-write-config.sh && chmod +x /docker-entrypoint.d/40-write-config.sh
 RUN chown -R 101:101 /usr/share/nginx/html

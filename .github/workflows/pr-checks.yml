@@ -199,8 +199,10 @@ jobs:
           docker build -t ${{ matrix.service }}:${{ github.sha }} "$dir"
 
       - name: Run Trivy vulnerability scanner
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.33.1
         with:
+          # The action's default Trivy release (v0.65.0) was removed from GitHub.
+          version: 'v0.76.2'
           image-ref: '${{ matrix.service }}:${{ github.sha }}'
           format: 'table'
           exit-code: '1'
@@ -220,4 +222,4 @@ jobs:
           # kubeconform checks the schemas offline. The rendered kustomization is what gets deployed.
           check="docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary"
           kubectl kustomize . | $check -
-          cat k8s/eval-job.yaml k8s/secret.example.yaml | $check -
+          (cat k8s/eval-job.yaml; echo; echo '---'; cat k8s/secret.example.yaml) | $check -
