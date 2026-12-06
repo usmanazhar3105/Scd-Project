@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import uuid
 from collections.abc import AsyncGenerator
@@ -14,6 +15,7 @@ from src.database import get_db, init_db
 from src.ingest import ingest_items
 from src.models import Card
 from src.redis_client import redis_cache
+from src.reranker import reranker
 from src.schemas import (
     CardResponse,
     FreshnessResponse,
@@ -35,6 +37,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as exc:
         # /ready reports the database. The service still starts.
         logging.getLogger("kb_main").warning("Could not create the card tables: %s", exc)
+    # Load the reranker now, so the first search does not wait about a minute for it.
+    await asyncio.to_thread(reranker._init_model)
     yield
     # Shutdown actions
     await redis_cache.close()
